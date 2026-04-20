@@ -1,0 +1,657 @@
+{% extends "base.html" %}
+
+{% block title %}Website Sync | The Curator{% endblock %}
+
+{% block top_bar_left %}
+    <div class="flex items-center gap-3">
+        <span class="text-xs font-black uppercase tracking-widest text-slate-400">System / Integration</span>
+        <span class="text-slate-200">/</span>
+        <h2 class="text-xl font-extrabold tracking-tight">Website Sync</h2>
+    </div>
+{% endblock %}
+
+{% block extra_css %}
+    .bg-primary-gradient { background: linear-gradient(135deg, #1f4ee5 0%, #3e66fb 100%); }
+    .sync-card { background: #ffffff; border: 1px solid rgba(0,0,0,0.05); }
+    .key-hidden { letter-spacing: 0.15em; }
+
+    /* Toast notification */
+    #sync-toast {
+        transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    #sync-toast.hide {
+        opacity: 0;
+        transform: translateY(8px);
+        pointer-events: none;
+    }
+    /* Pulse "live" dot */
+    @keyframes pulse-dot {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    .live-dot { animation: pulse-dot 2s ease-in-out infinite; }
+
+    /* Webhook running spinner */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 0.8s linear infinite; display: inline-block; }
+
+    /* Colour swatch */
+    #colour-swatch { transition: background 0.3s ease; }
+{% endblock %}
+
+{% block content %}
+<div class="p-6 lg:p-8 max-w-7xl mx-auto space-y-8 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar pb-24">
+
+    <!-- ── CSRF token (used by all fetch calls) ──────────────────────────── -->
+    {% csrf_token %}
+
+    <!-- ── Toast ────────────────────────────────────────────────────────── -->
+    <div id="sync-toast"
+         class="hide fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3.5
+                bg-slate-900 text-white text-sm font-bold rounded-2xl shadow-2xl max-w-xs">
+        <span id="toast-icon" class="material-symbols-outlined text-base">check_circle</span>
+        <span id="toast-msg">Saved.</span>
+    </div>
+
+    <!-- ── Hero: Sync Health & Analytics ───────────────────────────────── -->
+    <div class="grid grid-cols-12 gap-6">
+
+        <!-- Left: Metrics -->
+        <div class="col-span-12 lg:col-span-8 sync-card p-8 rounded-2xl shadow-sm">
+            <div class="flex items-center justify-between mb-8">
+                <div>
+                    <h3 class="text-2xl font-extrabold tracking-tight">Sync Health &amp; Performance</h3>
+                    <p class="text-slate-400 text-sm mt-1">Real-time status of your booking engine API clusters.</p>
+                </div>
+                <div class="flex items-center gap-2 bg-green-50 px-4 py-2 rounded-full border border-green-100">
+                    <span class="w-2 h-2 bg-green-500 rounded-full live-dot"></span>
+                    <span class="text-xs font-black text-green-700 uppercase tracking-widest">OPERATIONAL</span>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-8">
+                <div class="space-y-2">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Uptime (30d)</p>
+                    <p class="text-4xl font-black text-primary">{{ sync_stats.uptime }}</p>
+                    <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                        <div class="bg-primary h-full rounded-full" style="width:99.98%"></div>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Avg Latency</p>
+                    <p class="text-4xl font-black text-slate-900">{{ sync_stats.avg_latency }}</p>
+                    <p class="text-xs text-green-600 font-bold flex items-center gap-1">
+                        <span class="material-symbols-outlined text-sm">trending_down</span> 12% vs last week
+                    </p>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Syncs</p>
+                    <p class="text-4xl font-black text-slate-900">{{ sync_stats.total_syncs }}</p>
+                    <p class="text-xs text-slate-400 font-medium">Last 24 hours</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Cloud card -->
+        <div class="col-span-12 lg:col-span-4 bg-primary-gradient p-8 rounded-2xl text-white relative overflow-hidden group">
+            <div class="relative z-10">
+                <h3 class="text-xl font-extrabold mb-2">Cloud Edge Global</h3>
+                <p class="text-white/80 text-sm mb-6 leading-relaxed">
+                    Your data is served from 24 global nodes for maximum hospitality speed.
+                </p>
+                <button class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-6 py-3 rounded-xl text-sm font-bold transition-all">
+                    View Node Map
+                </button>
+            </div>
+            <span class="material-symbols-outlined absolute -bottom-8 -right-8 text-[180px] opacity-10
+                         group-hover:rotate-12 transition-transform duration-700"
+                  style="font-variation-settings:'FILL' 1;">public</span>
+        </div>
+    </div>
+
+    <!-- ── Main Config Grid ─────────────────────────────────────────────── -->
+    <div class="grid grid-cols-12 gap-6">
+
+        <!-- ── Left: API Keys + Webhook ──────────────────────────────── -->
+        <div class="col-span-12 lg:col-span-7 space-y-6">
+
+            <!-- API Keys -->
+            <div class="sync-card p-6 rounded-2xl space-y-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
+                            <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">key</span>
+                        </div>
+                        <h4 class="text-base font-extrabold">API Access Keys</h4>
+                    </div>
+                    <button id="btn-regen-keys"
+                            class="flex items-center gap-1.5 text-xs font-black text-slate-400
+                                   hover:text-primary transition-colors px-3 py-1.5 rounded-lg
+                                   hover:bg-slate-50"
+                            title="Generate new key pair">
+                        <span class="material-symbols-outlined text-base">refresh</span>
+                        Regenerate
+                    </button>
+                </div>
+
+                <!-- Public Key -->
+                <div class="bg-slate-50 p-4 rounded-xl flex items-center justify-between group">
+                    <div class="space-y-1 min-w-0">
+                        <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Public Key</label>
+                        <code id="public-key-display"
+                              class="text-sm font-mono text-slate-800 break-all">
+                            {{ config.public_key|truncatechars:28 }}
+                        </code>
+                    </div>
+                    <button onclick="copyToClipboard('public-key-display', this)"
+                            class="ml-3 p-2 hover:bg-white rounded-lg transition-colors text-primary
+                                   opacity-0 group-hover:opacity-100 shrink-0"
+                            title="Copy public key">
+                        <span class="material-symbols-outlined text-lg">content_copy</span>
+                    </button>
+                </div>
+
+                <!-- Secret Key -->
+                <div class="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl
+                             flex items-center justify-between group">
+                    <div class="space-y-1 min-w-0">
+                        <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Secret Key</label>
+                        <code id="secret-key-display"
+                              class="text-sm font-mono text-slate-800 key-hidden">
+                            {{ secret_masked }}
+                        </code>
+                    </div>
+                    <div class="flex items-center gap-2 ml-3 shrink-0">
+                        <button id="btn-reveal-key"
+                                class="px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/5
+                                       rounded-lg transition-colors">
+                            Reveal
+                        </button>
+                        <button onclick="copyToClipboard('secret-key-display', this)"
+                                class="p-2 hover:bg-white rounded-lg transition-colors text-primary"
+                                title="Copy secret key">
+                            <span class="material-symbols-outlined text-lg">content_copy</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Webhook Config -->
+            <div class="sync-card p-6 rounded-2xl space-y-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
+                            <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">webhook</span>
+                        </div>
+                        <h4 class="text-base font-extrabold">Webhook Endpoint</h4>
+                    </div>
+                </div>
+
+                <!-- Payload URL -->
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payload URL</label>
+                    <div class="flex gap-2">
+                        <input id="webhook-url-input"
+                               type="url"
+                               name="webhook_url"
+                               value="{{ config.webhook_url }}"
+                               placeholder="https://your-site.com/webhooks/receiver"
+                               class="flex-1 bg-slate-50 border-none rounded-xl text-sm font-mono
+                                      py-3 px-4 focus:ring-2 focus:ring-primary/20
+                                      placeholder:text-slate-300"/>
+                        <button id="btn-test-webhook"
+                                class="bg-slate-100 hover:bg-slate-200 px-5 rounded-xl font-bold
+                                       text-sm transition-colors flex items-center gap-2">
+                            <span id="test-icon" class="material-symbols-outlined text-base">send</span>
+                            <span id="test-label">Test</span>
+                        </button>
+                    </div>
+                    <!-- Test result badge -->
+                    <div id="webhook-result" class="hidden flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-lg"></div>
+                </div>
+
+                <!-- Trigger Events -->
+                <div class="pt-4 border-t border-slate-100">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">
+                        Trigger Events
+                    </p>
+                    <div class="grid grid-cols-2 gap-3">
+                        {% include "reservations/_sync_trigger.html" with field_name="trigger_new_reservation" label="New Reservation" checked=config.trigger_new_reservation %}
+                        {% include "reservations/_sync_trigger.html" with field_name="trigger_cancellation" label="Cancellation" checked=config.trigger_cancellation %}
+                        {% include "reservations/_sync_trigger.html" with field_name="trigger_payment_success" label="Payment Success" checked=config.trigger_payment_success %}
+                        {% include "reservations/_sync_trigger.html" with field_name="trigger_guest_message" label="Guest Message" checked=config.trigger_guest_message %}
+                    </div>
+                </div>
+
+                <!-- Webhook log -->
+                {% if recent_deliveries %}
+                <div class="pt-4 border-t border-slate-100">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">
+                        Recent Deliveries
+                    </p>
+                    <div class="space-y-2">
+                        {% for d in recent_deliveries %}
+                        <div class="flex items-center justify-between text-xs px-3 py-2
+                                    bg-slate-50 rounded-lg">
+                            <span class="font-mono text-slate-600">{{ d.event_type }}</span>
+                            <div class="flex items-center gap-3">
+                                {% if d.result == 'success' %}
+                                    <span class="text-green-600 font-bold">{{ d.status_code }}</span>
+                                    <span class="text-slate-400">{{ d.latency_ms }}ms</span>
+                                {% else %}
+                                    <span class="text-red-500 font-bold">{{ d.result }}</span>
+                                {% endif %}
+                                <span class="text-slate-300">{{ d.sent_at|timesince }} ago</span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- ── Right: Branding + Preview ──────────────────────────────── -->
+        <div class="col-span-12 lg:col-span-5 space-y-6">
+
+            <!-- Branding -->
+            <div class="sync-card p-6 rounded-2xl space-y-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
+                        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">palette</span>
+                    </div>
+                    <h4 class="text-base font-extrabold">Client Branding</h4>
+                </div>
+
+                <!-- Accent Colour -->
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm font-bold text-slate-800">Accent Color</p>
+                        <p class="text-xs text-slate-400">Used for buttons and links</p>
+                    </div>
+                    <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 p-1.5 pr-3 rounded-full">
+                        <label class="cursor-pointer" title="Pick colour">
+                            <input type="color" id="accent-color-native"
+                                   value="{{ config.accent_color }}"
+                                   class="sr-only"/>
+                            <div id="colour-swatch"
+                                 class="w-8 h-8 rounded-full shadow-inner cursor-pointer"
+                                 style="background:{{ config.accent_color }}"></div>
+                        </label>
+                        <span id="accent-hex-display" class="text-xs font-mono text-slate-600">
+                            {{ config.accent_color }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Venue Name -->
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                        Venue Name (booking widget)
+                    </label>
+                    <input type="text"
+                           id="venue-name-input"
+                           name="venue_name"
+                           value="{{ config.venue_name }}"
+                           placeholder="The Curator"
+                           class="w-full bg-slate-50 border-none rounded-xl text-sm font-bold
+                                  py-3 px-4 focus:ring-2 focus:ring-primary/20
+                                  placeholder:text-slate-300"/>
+                </div>
+
+                <!-- Logo Upload -->
+                <div class="space-y-2">
+                    <p class="text-sm font-bold text-slate-800">Brand Logo</p>
+                    <label id="logo-drop-zone"
+                           for="logo-file-input"
+                           class="h-28 rounded-xl border-2 border-dashed border-slate-200
+                                  flex flex-col items-center justify-center text-slate-400
+                                  hover:bg-slate-50 hover:border-primary/30 transition-all
+                                  cursor-pointer group">
+                        {% if config.brand_logo %}
+                            <img src="{{ config.brand_logo.url }}"
+                                 id="logo-preview"
+                                 class="max-h-20 max-w-full object-contain" alt="Brand logo"/>
+                        {% else %}
+                            <span class="material-symbols-outlined text-3xl mb-1
+                                         group-hover:scale-110 transition-transform">cloud_upload</span>
+                            <p class="text-xs font-medium">Drop SVG or PNG (Max 2 MB)</p>
+                            <p class="text-[10px] text-slate-300 mt-0.5">or click to browse</p>
+                        {% endif %}
+                    </label>
+                    <input id="logo-file-input" type="file" accept="image/png,image/svg+xml,image/jpeg"
+                           class="hidden"/>
+                </div>
+            </div>
+
+            <!-- Live Mobile Preview -->
+            <div class="sync-card p-6 rounded-2xl">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5 text-center">
+                    Mobile Booking Preview
+                </p>
+                <div class="relative mx-auto w-60 h-[400px] bg-black rounded-[38px]
+                             border-[6px] border-slate-800 shadow-2xl overflow-hidden">
+                    <!-- Notch -->
+                    <div class="absolute top-0 left-1/2 -translate-x-1/2 w-28 h-5
+                                bg-slate-900 rounded-b-2xl z-20"></div>
+                    <!-- Phone content -->
+                    <div class="relative w-full h-full bg-white overflow-y-auto">
+                        <!-- Hero image placeholder -->
+                        <div class="h-28 w-full bg-gradient-to-br from-primary to-blue-400
+                                    flex items-end px-4 pb-3 relative">
+                            <p id="preview-venue-name"
+                               class="text-white font-extrabold text-base leading-tight">
+                                {{ config.venue_name|default:"The Curator" }}
+                            </p>
+                        </div>
+                        <!-- Booking widget skeleton -->
+                        <div class="p-4 space-y-4">
+                            <div class="space-y-1.5">
+                                <div class="h-2 w-14 bg-slate-100 rounded-full"></div>
+                                <div class="h-3 w-32 bg-slate-50 rounded-full"></div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="h-9 bg-slate-50 rounded-lg"></div>
+                                <div class="h-9 bg-slate-50 rounded-lg"></div>
+                            </div>
+                            <div class="pt-2">
+                                <div id="preview-cta"
+                                     class="w-full py-3 rounded-xl text-white text-center
+                                            text-[11px] font-bold shadow-lg"
+                                     style="background: {{ config.accent_color }}">
+                                    Reserve Table
+                                </div>
+                            </div>
+                            <div class="space-y-1.5 opacity-20">
+                                <div class="h-2.5 w-full bg-slate-100 rounded-full"></div>
+                                <div class="h-2.5 w-3/4 bg-slate-100 rounded-full"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Footer Actions ───────────────────────────────────────────────── -->
+    <div class="flex flex-col sm:flex-row items-center justify-between pt-6
+                border-t border-slate-100 gap-4">
+        <div class="flex items-center gap-6 text-xs text-slate-400">
+            <span class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-base">history</span>
+                {% if config.updated_at %}
+                    Last saved {{ config.updated_at|timesince }} ago
+                {% else %}
+                    Never saved
+                {% endif %}
+            </span>
+            <span class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-base text-green-500">verified</span>
+                SSL Encryption Enabled
+            </span>
+        </div>
+        <div class="flex items-center gap-3">
+            <button id="btn-discard"
+                    class="px-6 py-3 text-sm font-bold text-slate-500
+                           hover:bg-slate-50 rounded-xl transition-all border border-slate-100">
+                Discard Changes
+            </button>
+            <button id="btn-save"
+                    class="px-8 py-3 bg-primary-gradient text-white font-bold text-sm
+                           rounded-xl shadow-lg shadow-primary/20
+                           hover:scale-[1.02] active:scale-95 transition-all
+                           flex items-center gap-2">
+                <span class="material-symbols-outlined text-base">save</span>
+                Save Configuration
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+
+{% block extra_js %}
+<script>
+(function () {
+  "use strict";
+
+  // ── CSRF helpers ─────────────────────────────────────────────────────────
+  const csrfToken = () => document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+  async function post(url, data) {
+    const isForm = data instanceof FormData;
+    const opts = {
+      method: 'POST',
+      headers: isForm ? { 'X-CSRFToken': csrfToken() }
+                      : { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+      body: isForm ? data : JSON.stringify(data),
+    };
+    const resp = await fetch(url, opts);
+    return resp.json();
+  }
+
+  // ── Toast ────────────────────────────────────────────────────────────────
+  function toast(msg, ok = true) {
+    const el   = document.getElementById('sync-toast');
+    const icon = document.getElementById('toast-icon');
+    const text = document.getElementById('toast-msg');
+    icon.textContent = ok ? 'check_circle' : 'error';
+    el.style.background = ok ? '#1a1a2e' : '#7f1d1d';
+    text.textContent = msg;
+    el.classList.remove('hide');
+    setTimeout(() => el.classList.add('hide'), 3200);
+  }
+
+  // ── Copy to clipboard ────────────────────────────────────────────────────
+  window.copyToClipboard = async function (elementId, btn) {
+    const el = document.getElementById(elementId);
+    const text = (el.dataset.fullValue || el.textContent || '').trim();
+    if (!text || text.includes('•')) {
+      toast('Reveal the key first', false);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      const icon = btn.querySelector('.material-symbols-outlined');
+      icon.textContent = 'done';
+      setTimeout(() => icon.textContent = 'content_copy', 1800);
+    } catch {
+      toast('Could not copy — check browser permissions', false);
+    }
+  };
+
+  // ── Reveal secret key ────────────────────────────────────────────────────
+  const btnReveal = document.getElementById('btn-reveal-key');
+  const secretEl  = document.getElementById('secret-key-display');
+  let keyRevealed = false;
+
+  if (btnReveal) {
+    btnReveal.addEventListener('click', async () => {
+      if (keyRevealed) {
+        secretEl.textContent = '•'.repeat(24);
+        secretEl.dataset.fullValue = '';
+        btnReveal.textContent = 'Reveal';
+        secretEl.classList.add('key-hidden');
+        keyRevealed = false;
+        return;
+      }
+      btnReveal.textContent = '…';
+      try {
+        const data = await post('{% url "sync_reveal_key" %}', {});
+        if (data.success) {
+          secretEl.textContent = data.secret_key;
+          secretEl.dataset.fullValue = data.secret_key;
+          secretEl.classList.remove('key-hidden');
+          btnReveal.textContent = 'Hide';
+          keyRevealed = true;
+        } else {
+          toast(data.error || 'Could not reveal key', false);
+          btnReveal.textContent = 'Reveal';
+        }
+      } catch (e) {
+        toast('Network error', false);
+        btnReveal.textContent = 'Reveal';
+      }
+    });
+  }
+
+  // ── Regenerate keys ──────────────────────────────────────────────────────
+  const btnRegen = document.getElementById('btn-regen-keys');
+  if (btnRegen) {
+    btnRegen.addEventListener('click', async () => {
+      if (!confirm('Generate a new API key pair? Your existing integrations will need updating.')) return;
+      btnRegen.disabled = true;
+      try {
+        const data = await post('{% url "sync_regenerate_keys" %}', {});
+        if (data.success) {
+          document.getElementById('public-key-display').textContent =
+            data.public_key.substring(0, 28) + '…';
+          secretEl.textContent = '•'.repeat(24);
+          secretEl.dataset.fullValue = '';
+          keyRevealed = false;
+          btnReveal.textContent = 'Reveal';
+          toast('New API keys generated. Update your widget scripts.');
+        } else {
+          toast(data.error || 'Regeneration failed', false);
+        }
+      } catch { toast('Network error', false); }
+      finally { btnRegen.disabled = false; }
+    });
+  }
+
+  // ── Test webhook ─────────────────────────────────────────────────────────
+  const btnTest   = document.getElementById('btn-test-webhook');
+  const testIcon  = document.getElementById('test-icon');
+  const testLabel = document.getElementById('test-label');
+  const resultEl  = document.getElementById('webhook-result');
+
+  if (btnTest) {
+    btnTest.addEventListener('click', async () => {
+      const url = document.getElementById('webhook-url-input').value.trim();
+      if (!url) { toast('Enter a webhook URL first', false); return; }
+
+      testIcon.textContent = 'refresh';
+      testIcon.classList.add('spin');
+      testLabel.textContent = 'Testing…';
+      btnTest.disabled = true;
+      resultEl.classList.add('hidden');
+
+      try {
+        const data = await post('{% url "sync_test_webhook" %}', { webhook_url: url });
+        if (data.success) {
+          resultEl.className = 'flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-lg bg-green-50 text-green-700';
+          resultEl.innerHTML = `<span class="material-symbols-outlined text-base">check_circle</span>
+            ${data.message}`;
+          toast(`✓ Webhook OK — ${data.latency_ms}ms`);
+        } else {
+          resultEl.className = 'flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-lg bg-red-50 text-red-700';
+          resultEl.innerHTML = `<span class="material-symbols-outlined text-base">error</span>
+            ${data.error}`;
+          toast(data.error || 'Webhook test failed', false);
+        }
+        resultEl.classList.remove('hidden');
+      } catch (e) {
+        toast('Network error during test', false);
+      } finally {
+        testIcon.classList.remove('spin');
+        testIcon.textContent = 'send';
+        testLabel.textContent = 'Test';
+        btnTest.disabled = false;
+      }
+    });
+  }
+
+  // ── Live colour preview ──────────────────────────────────────────────────
+  const colourInput = document.getElementById('accent-color-native');
+  const swatch      = document.getElementById('colour-swatch');
+  const hexDisplay  = document.getElementById('accent-hex-display');
+  const previewCta  = document.getElementById('preview-cta');
+
+  if (colourInput) {
+    colourInput.addEventListener('input', () => {
+      const hex = colourInput.value;
+      swatch.style.background   = hex;
+      hexDisplay.textContent    = hex.toUpperCase();
+      if (previewCta) previewCta.style.background = hex;
+    });
+    swatch.addEventListener('click', () => colourInput.click());
+  }
+
+  // ── Live venue name preview ──────────────────────────────────────────────
+  const venueInput   = document.getElementById('venue-name-input');
+  const previewVenue = document.getElementById('preview-venue-name');
+  if (venueInput && previewVenue) {
+    venueInput.addEventListener('input', () => {
+      previewVenue.textContent = venueInput.value || 'The Curator';
+    });
+  }
+
+  // ── Logo preview on file select ──────────────────────────────────────────
+  const logoInput   = document.getElementById('logo-file-input');
+  const logoDropZone = document.getElementById('logo-drop-zone');
+  if (logoInput) {
+    logoInput.addEventListener('change', () => {
+      const file = logoInput.files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { toast('Logo must be < 2 MB', false); return; }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        logoDropZone.innerHTML =
+          `<img src="${e.target.result}" class="max-h-20 max-w-full object-contain" alt="Logo preview"/>`;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ── Collect form state ────────────────────────────────────────────────────
+  function collectConfig() {
+    const fd = new FormData();
+    fd.append('webhook_url', document.getElementById('webhook-url-input')?.value || '');
+    fd.append('accent_color', document.getElementById('accent-color-native')?.value || '');
+    fd.append('venue_name', document.getElementById('venue-name-input')?.value || '');
+
+    // Trigger toggles
+    document.querySelectorAll('[data-trigger-checkbox]').forEach(cb => {
+      fd.append(cb.name, cb.checked ? 'true' : 'false');
+    });
+
+    // Logo file
+    const logoFile = document.getElementById('logo-file-input')?.files[0];
+    if (logoFile) fd.append('brand_logo', logoFile);
+
+    return fd;
+  }
+
+  // ── Save Configuration ────────────────────────────────────────────────────
+  const btnSave = document.getElementById('btn-save');
+  if (btnSave) {
+    btnSave.addEventListener('click', async () => {
+      btnSave.disabled = true;
+      btnSave.innerHTML = `<span class="material-symbols-outlined text-base spin">refresh</span> Saving…`;
+      try {
+        const data = await post('{% url "sync_save" %}', collectConfig());
+        if (data.success) {
+          toast(data.message || 'Configuration saved.');
+        } else {
+          toast(data.error || 'Save failed', false);
+        }
+      } catch { toast('Network error — please retry', false); }
+      finally {
+        btnSave.disabled = false;
+        btnSave.innerHTML = `<span class="material-symbols-outlined text-base">save</span> Save Configuration`;
+      }
+    });
+  }
+
+  // ── Discard Changes ───────────────────────────────────────────────────────
+  const btnDiscard = document.getElementById('btn-discard');
+  if (btnDiscard) {
+    btnDiscard.addEventListener('click', () => {
+      if (confirm('Discard all unsaved changes?')) {
+        window.location.reload();
+      }
+    });
+  }
+
+})();
+</script>
+{% endblock %}

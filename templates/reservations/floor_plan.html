@@ -1,0 +1,954 @@
+{% extends "base.html" %}
+
+{% block title %}Floor Plan Editor | The Curator{% endblock %}
+
+{% block top_bar_left %}
+    <div class="flex items-center gap-4">
+        <h2 class="text-xl font-extrabold tracking-tight hidden sm:block">Floor Plan Architect</h2>
+        <span class="hidden md:inline-block px-3 py-1 bg-slate-900 text-white text-[10px] font-black uppercase rounded-full tracking-widest">v2.0</span>
+        <span id="save-status" class="hidden lg:flex items-center gap-2 text-slate-400 text-[9px] font-bold uppercase tracking-wider opacity-0 transition-opacity duration-500">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>Blueprint Synced: <span id="save-time">--:--</span></span>
+        </span>
+    </div>
+{% endblock %}
+
+{% block extra_css %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+    .dragging { opacity: 0.5; cursor: grabbing !important; z-index: 50 !important; }
+    .resizing { cursor: nwse-resize !important; }
+    .canvas-viewport { 
+        cursor: grab; 
+        overflow: hidden; 
+        position: relative; 
+        width: 100%; 
+        height: 100%; 
+        display: flex; 
+        align-items: center; 
+        justify-content: center;
+    }
+    .canvas-viewport:active { cursor: grabbing; }
+    .canvas-container { user-select: none; }
+    .table-node:hover .resize-handle { opacity: 1; border-color: #3b82f6; }
+    .table-node.resizing .resize-handle { background: #10b981; opacity: 1; scale: 1.2; }
+    .resize-handle { 
+        position: absolute;
+        bottom: -6px;
+        right: -6px;
+        width: 16px;
+        height: 16px;
+        background: #3b82f6;
+        border: 2px solid white;
+        border-radius: 50%;
+        cursor: nwse-resize;
+        opacity: 0.5;
+        transition: all 0.2s;
+        z-index: 30;
+        box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+    }
+    
+    /* Navigation Controls */
+    .nav-controls {
+        position: absolute;
+        bottom: 1rem;
+        right: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        background: rgba(255, 255, 255, 0.8);
+        backdrop-filter: blur(12px);
+        padding: 0.5rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        box-shadow: 0 10px 40px -10px rgba(0,0,0,0.1);
+        z-index: 100;
+    }
+    .nav-btn {
+        width: 2.25rem;
+        height: 2.25rem;
+        background: white;
+        border-radius: 0.75rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748b;
+        transition: all 0.2s;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    }
+    
+    @media (min-width: 768px) {
+        .nav-controls {
+            bottom: 2rem;
+            right: 2rem;
+            flex-direction: row;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            border-radius: 1.5rem;
+        }
+        .nav-btn {
+            width: 2.5rem;
+            height: 2.5rem;
+            border-radius: 1rem;
+        }
+    }
+
+    .nav-btn:hover { background: #f8fafc; color: #3b82f6; transform: translateY(-2px); }
+    .nav-btn:active { transform: translateY(0) scale(0.95); }
+
+    /* Clutter-Free Deletion - Fixed Positioning */
+    .delete-btn {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        width: 1.25rem;
+        height: 1.25rem;
+        background: #ef4444;
+        color: white;
+        border: 2px solid white;
+        border-radius: 9999px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transition: all 0.2s;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+        z-index: 40;
+    }
+    /* Snap delete button inward for round tables to prevent 'floating' look */
+    .rounded-full .delete-btn {
+        top: 2px;
+        right: 2px;
+    }
+    .table-node:hover .delete-btn { opacity: 1; }
+    .table-node:hover .delete-btn:hover { scale: 1.1; background: #dc2626; }
+    .dragging .delete-btn, .resizing .delete-btn { display: none !important; }
+
+    /* Selection & Highlighting */
+    .table-node.selected {
+        border-color: #3b82f6 !important;
+        box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2), 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        z-index: 45 !important;
+    }
+
+    /* Undo Toast */
+    #undo-toast {
+        position: fixed;
+        bottom: 2rem;
+        left: 50%;
+        transform: translateX(-50%) translateY(100px);
+        background: #1e293b;
+        color: white;
+        padding: 1rem 1.5rem;
+        border-radius: 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+        transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        z-index: 1000;
+        opacity: 0;
+    }
+    #undo-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    #undo-toast button {
+        color: #3b82f6;
+        font-weight: 800;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        letter-spacing: 0.05em;
+    }
+
+    /* Bulk Actions Bar */
+    #bulk-actions-bar {
+        position: absolute;
+        top: 1rem;
+        left: 50%;
+        transform: translateX(-50%) translateY(-100px);
+        background: white;
+        padding: 0.75rem 1rem;
+        border-radius: 1.25rem;
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        transition: all 0.3s;
+        z-index: 100;
+        opacity: 0;
+        border: 1px solid #f1f5f9;
+        width: max-content;
+        max-width: 90vw;
+    }
+    #bulk-actions-bar.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<div id="editor-root" class="h-[calc(100vh-4rem)] bg-slate-50 flex overflow-hidden animate-in fade-in duration-500 relative">
+    <!-- Sidebar: Tools - Hidden on Mobile (<768px), Static on Tablet/Desktop -->
+    <aside id="tools-sidebar" class="hidden md:flex md:static w-80 bg-white border-r border-slate-100 p-8 flex flex-col shadow-sm z-30 overflow-y-auto no-scrollbar">
+        <div class="mb-10">
+            <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Blueprint Tools</h3>
+        </div>
+        
+        <div class="space-y-6 flex-1">
+            <!-- Add Table -->
+            <div class="space-y-4">
+                <p class="text-xs font-black text-slate-900 uppercase tracking-tight">Add Element</p>
+                <div class="grid grid-cols-2 gap-3">
+                    <button id="btn-add-round" class="p-4 border-2 border-slate-100 rounded-2xl flex flex-col items-center gap-2 hover:border-primary hover:bg-blue-50 transition-all group">
+                        <div class="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-primary/20 transition-colors"></div>
+                        <span class="text-[8px] font-black uppercase tracking-widest">Round</span>
+                    </button>
+                    <button id="btn-add-rect" class="p-4 border-2 border-slate-100 rounded-2xl flex flex-col items-center gap-2 hover:border-primary hover:bg-blue-50 transition-all group">
+                        <div class="w-10 h-8 rounded-lg bg-slate-100 group-hover:bg-primary/20 transition-colors"></div>
+                        <span class="text-[8px] font-black uppercase tracking-widest">Square</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Active Layout Selector -->
+            <div class="space-y-4 pt-6 border-t border-slate-50">
+                <p class="text-xs font-black text-slate-900 uppercase tracking-tight">Active Layout</p>
+                <select id="layout-selector" class="w-full bg-slate-50 border-none rounded-xl text-xs font-bold py-3 px-4 focus:ring-2 focus:ring-primary/20">
+                    <!-- Loaded via JS -->
+                </select>
+            </div>
+        </div>
+
+        <!-- Persist Controls -->
+        <div class="mt-8 pt-8 border-t border-slate-50 space-y-3">
+            <button id="btn-save-layout" class="w-full py-4 bg-primary text-white rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-primary/20 hover:scale-105 active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-lg">save</span>
+                <span>Save All (Ctrl+S)</span>
+            </button>
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-export-blueprint" class="py-3.5 bg-slate-100 text-slate-700 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-slate-200 transition-all" title="Export PNG">
+                    <span class="material-symbols-outlined text-lg">image</span>
+                    <span>PNG</span>
+                </button>
+                <button id="btn-export-json" class="py-3.5 bg-slate-100 text-slate-700 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-slate-200 transition-all" title="Export JSON">
+                    <span class="material-symbols-outlined text-lg">data_object</span>
+                    <span>JSON</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Canvas: Editor -->
+    <main class="flex-1 bg-slate-50 relative overflow-hidden canvas-container">
+        <!-- Viewport Layer -->
+        <div id="viewport" class="canvas-viewport" onmousedown="startPan(event)" ontouchstart="startPanTouch(event)">
+            <div class="absolute inset-0 opacity-[0.03] pointer-events-none" style="background-image: radial-gradient(#000 1.2px, transparent 1.2px); background-size: 32px 32px"></div>
+            
+            <div id="editor-canvas" class="relative w-full bg-white rounded-[1.5rem] lg:rounded-[3.5rem] shadow-2xl border-2 lg:border-4 border-white overflow-hidden transition-transform duration-75 aspect-[16/9] origin-center">
+                <div id="blueprint-bg" class="absolute inset-0 opacity-10 pointer-events-none transition-all duration-1000 bg-center bg-no-repeat bg-contain">
+                    <!-- If layout has image, it shows here -->
+                </div>
+                
+                <div id="canvas-overlay" class="absolute inset-0 z-10 w-full h-full">
+                    <!-- Draggable nodes here -->
+                </div>
+    
+                <div id="canvas-empty" class="absolute inset-0 flex items-center justify-center pointer-events-none hidden">
+                    <p class="text-xs font-black text-slate-200 uppercase tracking-widest">Canvas Empty</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Floating Navigation Controls -->
+        <div class="nav-controls">
+            <button onclick="changeZoom(0.1)" class="nav-btn" title="Zoom In">
+                <span class="material-symbols-outlined text-xl">add</span>
+            </button>
+            <button onclick="changeZoom(-0.1)" class="nav-btn" title="Zoom Out">
+                <span class="material-symbols-outlined text-xl">remove</span>
+            </button>
+            <button onclick="resetNavigation()" class="nav-btn" title="Reset Fit">
+                <span class="material-symbols-outlined text-xl">restart_alt</span>
+            </button>
+        </div>
+
+        <!-- Bulk Actions Bar -->
+        <div id="bulk-actions-bar">
+            <span class="text-xs font-bold text-slate-500"><span id="selected-count">0</span> Selected</span>
+            <div class="h-4 w-px bg-slate-100"></div>
+            <button onclick="deleteSelected()" class="flex items-center gap-2 text-red-500 hover:text-red-600 transition-colors">
+                <span class="material-symbols-outlined text-lg">delete</span>
+                <span class="text-[10px] font-black uppercase tracking-widest">Delete All</span>
+            </button>
+            <button onclick="clearSelection()" class="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-600">Clear</button>
+        </div>
+    </main>
+</div>
+
+<!-- Undo Toast -->
+<div id="undo-toast">
+    <span class="text-xs font-medium" id="undo-message">Elements removed</span>
+    <button onclick="undoLastAction()">Undo</button>
+</div>
+
+<!-- Modal: Custom Confirmation -->
+<div id="confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden z-[1100] flex items-center justify-center animate-in fade-in zoom-in duration-200">
+    <div class="bg-white w-[400px] rounded-[2.5rem] p-10 shadow-2xl text-center">
+        <div class="w-16 h-16 bg-red-50 rounded-2xl flex items-center justify-center text-red-500 mx-auto mb-6">
+            <span class="material-symbols-outlined text-3xl">warning</span>
+        </div>
+        <h4 class="text-xl font-black text-slate-900 mb-2">Are you sure?</h4>
+        <p class="text-sm text-slate-500 mb-8" id="confirm-body">This action will permanently remove these elements from your floor plan.</p>
+        <div class="flex gap-4">
+            <button id="confirm-cancel" class="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-200 transition-colors">Cancel</button>
+            <button id="confirm-proceed" class="flex-1 py-4 bg-red-500 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-red-200">Confirm Deletion</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: New Table Name/Seats -->
+<div id="table-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-md hidden z-50 flex items-center justify-center animate-in fade-in zoom-in duration-300">
+    <div class="bg-white w-96 rounded-[3rem] p-10 shadow-2xl">
+        <h4 class="text-xl font-black text-slate-900 mb-6">Initialize Node</h4>
+        <div class="space-y-6">
+            <div class="space-y-2">
+                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Table Label</label>
+                <input type="text" id="modal-label" class="w-full bg-slate-50 border-none rounded-2xl py-4 px-6 text-sm font-bold" placeholder="e.g. T12" />
+            </div>
+            <div class="space-y-2">
+                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Capacity</label>
+                <input type="number" id="modal-seats" class="w-full bg-slate-50 border-none rounded-2xl py-4 px-6 text-sm font-bold" value="4" />
+            </div>
+            <div class="flex gap-4 pt-4">
+                <button id="modal-cancel" class="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-200 transition-colors">Cancel</button>
+                <button id="modal-create" class="flex-1 py-4 bg-primary text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-primary/20">Add To Grid</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // System Engine
+    let state = {
+        activeLayoutId: null,
+        layouts: [],
+        tables: [],
+        selectedIds: [],
+        deletedStack: [],
+        isDirty: false,
+        isDragging: false,
+        isResizing: false,
+        isPanning: false,
+        zoom: 1.0,
+        panX: 0,
+        panY: 0,
+        dragTarget: null,
+        startX: 0,
+        startY: 0,
+        startWidth: 0,
+        startHeight: 0
+    };
+
+    // CSRF Helper
+    const getCookie = (name) => {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    };
+
+    // ── Image Layout Sync ──
+    const syncCanvasToImage = (imageUrl) => {
+        if (!imageUrl) {
+            const canvas = document.getElementById('editor-canvas');
+            canvas.style.aspectRatio = '16/9';
+            document.getElementById('blueprint-bg').style.backgroundImage = 'none';
+            document.getElementById('blueprint-bg').classList.add('opacity-10');
+            return;
+        }
+
+        const img = new Image();
+        img.onload = () => {
+            const ratio = img.naturalWidth / img.naturalHeight;
+            const canvas = document.getElementById('editor-canvas');
+            const bg = document.getElementById('blueprint-bg');
+            
+            canvas.style.aspectRatio = ratio;
+            bg.style.backgroundImage = `url(${imageUrl})`;
+            bg.classList.remove('opacity-10', 'opacity-40');
+            bg.classList.add('opacity-90'); // Higher visibility for "Full Size"
+        };
+        img.src = imageUrl;
+    };
+
+    // ── Setup ──
+    const init = async () => {
+        const res = await fetch('/api/layouts/');
+        const data = await res.json();
+        state.layouts = data.results || data;
+        
+        const selector = document.getElementById('layout-selector');
+        selector.innerHTML = state.layouts.map(l => `<option value="${l.id}" ${l.is_active ? 'selected' : ''}>${l.name}</option>`).join('');
+        
+        // ── Deep Linking Support ──
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlLayoutId = urlParams.get('layout');
+        
+        const active = urlLayoutId 
+            ? state.layouts.find(l => l.id == urlLayoutId) 
+            : state.layouts.find(l => l.is_active) || state.layouts[0];
+
+        if (active) {
+            state.activeLayoutId = active.id;
+            loadTables(active.id);
+            syncCanvasToImage(active.image);
+            
+            // Set dropdown value correctly
+            selector.value = active.id;
+        }
+
+        selector.onchange = async (e) => {
+            const layoutId = e.target.value;
+            console.log(`[Layout Engine] Switching to Layout ID: ${layoutId}`);
+            
+            try {
+                // Fetch latest metadata to ensure background image is current
+                const res = await fetch(`/api/layouts/${layoutId}/`);
+                const layoutData = await res.json();
+                
+                console.log(`[Layout Engine] New Blueprint URL: ${layoutData.image}`);
+                
+                state.activeLayoutId = layoutId;
+                loadTables(layoutId);             // Update Tables
+                syncCanvasToImage(layoutData.image); // Update Blueprint Image
+                clearSelection();                  // Reset selection for new hall
+            } catch (err) {
+                console.error("[Layout Engine] Critical failure during transition:", err);
+            }
+        };
+    };
+
+    const loadTables = async (layoutId) => {
+        const res = await fetch(`/api/tables/?layout=${layoutId}`);
+        const data = await res.json();
+        state.tables = data.results || data;
+        renderCanvas();
+    };
+
+    // ── Rendering ──
+    const renderCanvas = () => {
+        const overlay = document.getElementById('canvas-overlay');
+        overlay.innerHTML = '';
+        
+        if (state.tables.length === 0) {
+            document.getElementById('canvas-empty').classList.remove('hidden');
+        } else {
+            document.getElementById('canvas-empty').classList.add('hidden');
+        }
+
+        state.tables.forEach(table => {
+            const isSelected = state.selectedIds.includes(table.id);
+            const node = document.createElement('div');
+            node.id = `table-${table.id}`;
+            node.className = `absolute table-node cursor-move border-2 border-primary bg-primary/10 shadow-lg flex items-center justify-center group transition-all hover:shadow-2xl hover:border-blue-400
+                ${table.shape === 'round' ? 'rounded-full' : 'rounded-xl'}
+                ${isSelected ? 'selected' : ''}`;
+            
+            node.style.left = `${table.pos_x}%`;
+            node.style.top = `${table.pos_y}%`;
+            node.style.width = `${table.width}%`;
+            node.style.height = `${table.height}%`;
+            node.style.minWidth = '10px';
+            node.style.minHeight = '10px';
+
+            node.innerHTML = `
+                <div class="text-center pointer-events-none">
+                    <span class="block text-[8px] font-black text-slate-800 uppercase">${table.label}</span>
+                    <span class="block text-[6px] font-bold text-slate-400">${table.seats}P</span>
+                </div>
+                <div class="delete-btn" onmousedown="event.stopPropagation()" onclick="deleteTable(${table.id})">
+                    <span class="material-symbols-outlined text-[10px]">close</span>
+                </div>
+                <div class="resize-handle" onmousedown="startResize(event, ${table.id})"></div>
+            `;
+
+            node.onclick = (e) => toggleSelection(table.id, e.shiftKey);
+            node.onmousedown = (e) => startDrag(e, table.id);
+            overlay.appendChild(node);
+        });
+
+        // Update bulk Actions UI
+        const bulkBar = document.getElementById('bulk-actions-bar');
+        if (state.selectedIds.length > 1) {
+            bulkBar.classList.add('show');
+            document.getElementById('selected-count').innerText = state.selectedIds.length;
+        } else {
+            bulkBar.classList.remove('show');
+        }
+    };
+
+    // ── Drag & Drop Core ──
+    const startDrag = (e, tableId) => {
+        if (e.target.closest('button') || e.target.closest('[onclick]')) return;
+        
+        state.isDragging = true;
+        state.dragTarget = state.tables.find(t => t.id === tableId);
+        
+        const canvasRect = document.getElementById('editor-canvas').getBoundingClientRect();
+        state.startX = ((e.clientX - canvasRect.left) / canvasRect.width * 100) - state.dragTarget.pos_x;
+        state.startY = ((e.clientY - canvasRect.top) / canvasRect.height * 100) - state.dragTarget.pos_y;
+        
+        document.getElementById(`table-${tableId}`).classList.add('dragging');
+        
+        window.onmousemove = doAction;
+        window.onmouseup = stopAction;
+    };
+
+    const startResize = (e, tableId) => {
+        e.stopPropagation();
+        state.isResizing = true;
+        state.dragTarget = state.tables.find(t => t.id === tableId);
+        
+        state.startX = e.clientX;
+        state.startY = e.clientY;
+        state.startWidth = state.dragTarget.width;
+        state.startHeight = state.dragTarget.height;
+        
+        document.getElementById(`table-${tableId}`).classList.add('resizing');
+        
+        window.onmousemove = doAction;
+        window.onmouseup = stopAction;
+    };
+
+    // ── Navigation Logic ──
+    const startPan = (e) => {
+        // Only pan if we click the blank viewport/canvas
+        if (e.target.closest('.table-node') || e.target.closest('.nav-controls')) return;
+        
+        state.isPanning = true;
+        state.startX = e.clientX - state.panX;
+        state.startY = e.clientY - state.panY;
+        
+        window.onmousemove = doAction;
+        window.onmouseup = stopAction;
+    };
+
+    const applyTransform = () => {
+        const canvas = document.getElementById('editor-canvas');
+        canvas.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    };
+
+    const changeZoom = (delta) => {
+        state.zoom = Math.max(0.3, Math.min(3.0, state.zoom + delta));
+        applyTransform();
+    };
+
+    const resetNavigation = () => {
+        state.zoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
+        applyTransform();
+    };
+
+    const doAction = (e) => {
+        const canvas = document.getElementById('editor-canvas');
+        const canvasRect = canvas.getBoundingClientRect();
+        
+        if (state.isDragging) {
+            // Adjust for zoom level when dragging nodes
+            let newX = ((e.clientX - canvasRect.left) / canvasRect.width * 100) - state.startX;
+            let newY = ((e.clientY - canvasRect.top) / canvasRect.height * 100) - state.startY;
+
+            newX = Math.max(0, Math.min(newX, 100 - state.dragTarget.width));
+            newY = Math.max(0, Math.min(newY, 100 - state.dragTarget.height));
+
+            state.dragTarget.pos_x = newX;
+            state.dragTarget.pos_y = newY;
+            
+            const el = document.getElementById(`table-${state.dragTarget.id}`);
+            el.style.left = `${newX}%`;
+            el.style.top = `${newY}%`;
+            state.isDirty = true;
+        } 
+        else if (state.isResizing) {
+            // Adjust for zoom level when resizing
+            const diffX = ((e.clientX - state.startX) / (canvasRect.width / state.zoom)) * 100 * state.zoom;
+            // Simplified resizing logic for zoom
+            const canvasRealWidth = canvasRect.width / state.zoom;
+            const canvasRealHeight = canvasRect.height / state.zoom;
+            
+            const movementX = ((e.clientX - state.startX) / canvasRect.width) * 100;
+            const movementY = ((e.clientY - state.startY) / canvasRect.height) * 100;
+            
+            let newW = Math.max(4, state.startWidth + movementX);
+            let newH = Math.max(4, state.startHeight + movementY);
+            
+            newW = Math.min(newW, 100 - state.dragTarget.pos_x);
+            newH = Math.min(newH, 100 - state.dragTarget.pos_y);
+            
+            state.dragTarget.width = newW;
+            state.dragTarget.height = newH;
+            
+            const el = document.getElementById(`table-${state.dragTarget.id}`);
+            el.style.width = `${newW}%`;
+            el.style.height = `${newH}%`;
+            state.isDirty = true;
+        }
+        else if (state.isPanning) {
+            state.panX = e.clientX - state.startX;
+            state.panY = e.clientY - state.startY;
+            applyTransform();
+        }
+    };
+
+    const stopAction = () => {
+        if (state.dragTarget) {
+            const el = document.getElementById(`table-${state.dragTarget.id}`);
+            el.classList.remove('dragging', 'resizing');
+        }
+        state.isDragging = false;
+        state.isResizing = false;
+        state.isPanning = false;
+        state.dragTarget = null;
+        window.onmousemove = null;
+        window.onmouseup = null;
+    };
+
+    // ── Table Actions ──
+    let pendingShape = 'round';
+    const showModal = (shape) => {
+        pendingShape = shape;
+        document.getElementById('table-modal').classList.remove('hidden');
+        document.getElementById('modal-label').focus();
+    };
+
+    document.getElementById('btn-add-round').onclick = () => showModal('round');
+    document.getElementById('btn-add-rect').onclick = () => showModal('square');
+    document.getElementById('modal-cancel').onclick = () => document.getElementById('table-modal').classList.add('hidden');
+
+    document.getElementById('modal-create').onclick = async () => {
+        const label = document.getElementById('modal-label').value;
+        const seats = document.getElementById('modal-seats').value;
+        
+        if (!label) return;
+
+        const res = await fetch('/api/tables/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+            body: JSON.stringify({
+                layout: state.activeLayoutId,
+                label: label,
+                seats: parseInt(seats),
+                shape: pendingShape,
+                pos_x: 45,
+                pos_y: 45,
+                width: 8,
+                height: 8
+            })
+        });
+        
+        if (res.ok) {
+            document.getElementById('table-modal').classList.add('hidden');
+            loadTables(state.activeLayoutId);
+            document.getElementById('modal-label').value = '';
+        }
+    };
+
+    // ── Selection Logic ──
+    const toggleSelection = (id, isMulti) => {
+        if (!isMulti) {
+            state.selectedIds = state.selectedIds.includes(id) && state.selectedIds.length === 1 ? [] : [id];
+        } else {
+            if (state.selectedIds.includes(id)) {
+                state.selectedIds = state.selectedIds.filter(sid => sid !== id);
+            } else {
+                state.selectedIds.push(id);
+            }
+        }
+        renderCanvas();
+    };
+
+    const clearSelection = () => {
+        state.selectedIds = [];
+        renderCanvas();
+    };
+
+    // ── Professional Deletion Suite ──
+    const customConfirm = (message, onConfirm) => {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-body').innerText = message;
+        modal.classList.remove('hidden');
+        
+        document.getElementById('confirm-proceed').onclick = () => {
+            modal.classList.add('hidden');
+            onConfirm();
+        };
+        document.getElementById('confirm-cancel').onclick = () => modal.classList.add('hidden');
+    };
+
+    window.deleteTable = (id) => {
+        customConfirm("Are you sure you want to delete this table?", () => executeDelete([id]));
+    };
+
+    window.deleteSelected = () => {
+        if (state.selectedIds.length === 0) return;
+        customConfirm(`Delete all ${state.selectedIds.length} selected tables?`, () => {
+            executeDelete([...state.selectedIds]);
+            state.selectedIds = [];
+        });
+    };
+
+    const executeDelete = async (ids) => {
+        // Optimistic UI & Undo Capture
+        const tablesToDelete = state.tables.filter(t => ids.includes(t.id));
+        state.deletedStack.push({
+            tables: tablesToDelete,
+            expires: Date.now() + 8000
+        });
+        
+        state.tables = state.tables.filter(t => !ids.includes(t.id));
+        renderCanvas();
+        showUndoToast(ids.length > 1 ? `${ids.length} elements removed` : "Element removed");
+
+        // Background API Sync
+        for (const id of ids) {
+            try {
+                fetch(`/api/tables/${id}/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': getCookie('csrftoken') }
+                }).then(res => {
+                    if (!res.ok) console.error("Sync failed for", id);
+                });
+            } catch (err) { console.error("Network error for deletion", id); }
+        }
+    };
+
+    // ── Undo System ──
+    let undoTimeout;
+    const showUndoToast = (msg) => {
+        const toast = document.getElementById('undo-toast');
+        document.getElementById('undo-message').innerText = msg;
+        toast.classList.add('show');
+        clearTimeout(undoTimeout);
+        undoTimeout = setTimeout(() => toast.classList.remove('show'), 8000);
+    };
+
+    window.undoLastAction = async () => {
+        const last = state.deletedStack.pop();
+        if (!last) return;
+
+        // Restore Locally
+        for (const table of last.tables) {
+            // Check if already in state to avoid dupes
+            if (!state.tables.find(t => t.id === table.id)) {
+                state.tables.push(table);
+            }
+
+            // Restore on Server
+            await fetch('/api/tables/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify({
+                    layout: state.activeLayoutId,
+                    label: table.label,
+                    seats: table.seats,
+                    shape: table.shape,
+                    pos_x: table.pos_x,
+                    pos_y: table.pos_y,
+                    width: table.width,
+                    height: table.height,
+                    // Note: API will return a new ID, but for current session local restoration keeps it feeling instant
+                })
+            });
+        }
+        
+        document.getElementById('undo-toast').classList.remove('show');
+        renderCanvas();
+    };
+
+    // ── Keyboard Shortcuts ──
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+            // Don't trigger if typing in modal
+            if (document.activeElement.tagName === 'INPUT') return;
+            if (state.selectedIds.length > 0) {
+                deleteSelected();
+            }
+        }
+    });
+
+    // ── Bulk Persistence & Shortcuts ──
+    const saveProject = async () => {
+        const btn = document.getElementById('btn-save-layout');
+        const status = document.getElementById('save-status');
+        const timeEl = document.getElementById('save-time');
+        
+        btn.disabled = true;
+        btn.innerHTML = `<span>Saving Blueprint...</span>`;
+        
+        const payload = state.tables.map(t => ({
+            id: t.id,
+            pos_x: parseFloat(t.pos_x.toFixed(2)),
+            pos_y: parseFloat(t.pos_y.toFixed(2)),
+            width: t.width,
+            height: t.height,
+            label: t.label,
+            seats: t.seats,
+            shape: t.shape
+        }));
+
+        try {
+            const res = await fetch('/api/tables/bulk_position/', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify(payload)
+            });
+            
+            if (res.ok) {
+                btn.innerHTML = `<span class="material-symbols-outlined">check</span><span>Blueprint Locked</span>`;
+                btn.classList.replace('bg-primary', 'bg-emerald-500');
+                state.isDirty = false;
+                
+                // Update Timestamp
+                const now = new Date();
+                timeEl.innerText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                status.classList.remove('opacity-0');
+                
+                // Clear Recovery Cache
+                localStorage.removeItem(`recovery_${state.activeLayoutId}`);
+
+                setTimeout(() => {
+                    btn.classList.replace('bg-emerald-500', 'bg-primary');
+                    btn.innerHTML = `<span class="material-symbols-outlined text-lg">save</span><span>Save All (Ctrl+S)</span>`;
+                    btn.disabled = false;
+                }, 2000);
+            }
+        } catch (err) {
+            console.error("Save Error:", err);
+            btn.disabled = false;
+        }
+    };
+
+    document.getElementById('btn-save-layout').onclick = saveProject;
+
+    // ── Export Engine ──
+    document.getElementById('btn-export-blueprint').onclick = () => {
+        const target = document.getElementById('editor-canvas');
+        const btn = document.getElementById('btn-export-blueprint');
+        
+        btn.innerHTML = `<span>...</span>`;
+        
+        html2canvas(target, {
+            scale: 2, // High DPI for pro printing
+            backgroundColor: '#ffffff',
+            useCORS: true
+        }).then(canvas => {
+            const link = document.createElement('a');
+            link.download = `blueprint_${state.activeLayoutId}_${Date.now()}.png`;
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+            btn.innerHTML = `<span class="material-symbols-outlined text-lg">image</span><span>PNG</span>`;
+            showUndoToast("Blueprint scale PNG exported!");
+        });
+    };
+
+    document.getElementById('btn-export-json').onclick = () => {
+        const activeLayout = state.layouts.find(l => l.id == state.activeLayoutId);
+        const data = {
+            layout_id: state.activeLayoutId,
+            layout_name: activeLayout ? activeLayout.name : "Unknown",
+            exported_at: new Date().toISOString(),
+            canvas_aspect_ratio: document.getElementById('editor-canvas').style.aspectRatio,
+            tables: state.tables,
+            table_count: state.tables.length
+        };
+        
+        const blob = new Blob([JSON.stringify(data, null, 4)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const name = (activeLayout ? activeLayout.name : 'blueprint').replace(/\s+/g, '_').toLowerCase();
+        a.download = `${name}_data.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        
+        showUndoToast("Blueprint data JSON exported!");
+    };
+
+    // ── Auto-Recovery & Shortcuts ──
+    window.addEventListener('keydown', (e) => {
+        // Ctrl + S
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            saveProject();
+        }
+        
+        // Existing Delete logic
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+            if (document.activeElement.tagName === 'INPUT') return;
+            if (state.selectedIds.length > 0) {
+                deleteSelected();
+            }
+        }
+    });
+
+    // Save dirty state to localStorage periodically
+    setInterval(() => {
+        if (state.isDirty && state.activeLayoutId) {
+            localStorage.setItem(`recovery_${state.activeLayoutId}`, JSON.stringify(state.tables));
+        }
+    }, 5000);
+
+    const tryRecovery = () => {
+        const cached = localStorage.getItem(`recovery_${state.activeLayoutId}`);
+        if (cached) {
+            const recovered = JSON.parse(cached);
+            if (confirm("We found unsaved changes for this layout. Restore them?")) {
+                state.tables = recovered;
+                state.isDirty = true;
+                renderCanvas();
+            } else {
+                localStorage.removeItem(`recovery_${state.activeLayoutId}`);
+            }
+        }
+    };
+
+    // ── Touch Interaction Support ──
+    window.startPanTouch = (e) => {
+        if (e.target.closest('.table-node') || e.target.closest('.nav-controls')) return;
+        
+        const touch = e.touches[0];
+        state.isPanning = true;
+        state.startX = touch.clientX - state.panX;
+        state.startY = touch.clientY - state.panY;
+        
+        window.ontouchmove = (ev) => {
+            const nextTouch = ev.touches[0];
+            state.panX = nextTouch.clientX - state.startX;
+            state.panY = nextTouch.clientY - state.startY;
+            applyTransform();
+        };
+        window.ontouchend = () => {
+            state.isPanning = false;
+            window.ontouchmove = null;
+            window.ontouchend = null;
+        };
+    };
+
+    // Boot
+    document.addEventListener('DOMContentLoaded', async () => {
+        await init();
+        tryRecovery();
+    });
+</script>
+{% endblock %}
+
+

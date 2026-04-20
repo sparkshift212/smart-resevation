@@ -1,0 +1,712 @@
+{% extends "base.html" %}
+{% block title %}AI Layout Engine | Smart Reserve{% endblock %}
+
+{% block top_bar_left %}
+<div class="flex items-center gap-3">
+    <h2 class="text-xl font-extrabold tracking-tight hidden sm:block">AI Layout Engine</h2>
+    <span id="mode-badge" class="px-2.5 py-0.5 bg-primary/10 text-primary text-[9px] font-black uppercase rounded-full tracking-widest border border-primary/20">Smart Mode</span>
+</div>
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<div id="ai-root" class="h-[calc(100vh-4rem)] flex overflow-hidden bg-slate-50">
+
+    <!-- ══ LEFT SIDEBAR ══════════════════════════════════════════════════════ -->
+    <aside class="hidden md:flex w-72 flex-col bg-white border-r border-slate-100 overflow-y-auto no-scrollbar">
+        <div class="p-6 space-y-6 flex-1">
+
+            <!-- Header -->
+            <div>
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest">AI Vision Controls</p>
+            </div>
+
+            <!-- Step 1: Upload -->
+            <div class="space-y-3">
+                <div class="flex items-center gap-2">
+                    <span id="s1-badge" class="w-4 h-4 rounded-full bg-primary text-white flex items-center justify-center text-[8px] font-black">1</span>
+                    <p class="text-[10px] font-black text-slate-700 uppercase tracking-tight">Source Image</p>
+                </div>
+                <div id="drop-zone" class="border-2 border-dashed border-slate-200 rounded-xl py-6 flex flex-col items-center justify-center cursor-pointer hover:border-primary transition-colors group">
+                    <span class="material-symbols-outlined text-xl text-slate-300 group-hover:text-primary transition-colors">cloud_upload</span>
+                    <span class="text-[8px] font-black text-slate-400 mt-1 uppercase tracking-widest">Click or Drag Image</span>
+                    <input type="file" id="file-input" class="hidden" accept="image/*" />
+                </div>
+                <p id="file-name" class="text-[8px] font-medium text-slate-400 truncate text-center px-2"></p>
+            </div>
+
+            <!-- Detection Mode -->
+            <div class="space-y-2">
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Detection Mode</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="mode-fast" onclick="setMode('fast')"
+                        class="mode-btn py-2.5 rounded-lg border-2 border-slate-200 text-[9px] font-black uppercase text-slate-500 hover:border-slate-400 transition-all"> Fast</button>
+                    <button id="mode-smart" onclick="setMode('smart')"
+                        class="mode-btn active py-2.5 rounded-lg border-2 border-primary text-[9px] font-black uppercase text-primary bg-primary/5 transition-all"> Smart</button>
+                </div>
+                <p id="mode-desc" class="text-[8px] text-slate-400 leading-relaxed">Smart: YOLO + tabletop contour refinement.</p>
+            </div>
+
+            <!-- Step 2: Detect -->
+            <div id="step2" class="space-y-3 opacity-30 pointer-events-none transition-opacity duration-300">
+                <div class="flex items-center gap-2">
+                    <span id="s2-badge" class="w-4 h-4 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[8px] font-black transition-colors">2</span>
+                    <p class="text-[10px] font-black text-slate-700 uppercase tracking-tight">AI Analysis</p>
+                </div>
+                <button id="btn-detect" onclick="runDetect()"
+                    class="w-full py-3.5 bg-primary text-white rounded-xl font-black text-[9px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-primary/90 active:scale-95 transition-all shadow-lg shadow-primary/20">
+                    <span class="material-symbols-outlined text-base">psychology</span>Detect Tables
+                </button>
+            </div>
+
+            <!-- Loader with granular progress steps -->
+            <div id="loader" class="hidden space-y-3 py-1">
+                <div id="prog-bar-wrap" class="w-full bg-slate-100 rounded-full h-1 overflow-hidden">
+                    <div id="prog-bar" class="h-1 bg-primary rounded-full transition-all duration-700" style="width:0%"></div>
+                </div>
+                <div class="space-y-1.5">
+                    <div class="flex items-center gap-2">
+                        <span id="step-upload-dot"  class="w-1.5 h-1.5 rounded-full bg-slate-200 transition-colors"></span>
+                        <span id="step-upload-lbl"  class="text-[8px] text-slate-400 transition-colors">Uploading image…</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="step-yolo-dot"    class="w-1.5 h-1.5 rounded-full bg-slate-200 transition-colors"></span>
+                        <span id="step-yolo-lbl"    class="text-[8px] text-slate-400 transition-colors">YOLO inference…</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="step-roi-dot"     class="w-1.5 h-1.5 rounded-full bg-slate-200 transition-colors"></span>
+                        <span id="step-roi-lbl"     class="text-[8px] text-slate-400 transition-colors">Refining contours…</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="step-render-dot"  class="w-1.5 h-1.5 rounded-full bg-slate-200 transition-colors"></span>
+                        <span id="step-render-lbl" class="text-[8px] text-slate-400 transition-colors">Rendering overlay…</span>
+                    </div>
+                </div>
+                <p id="loader-eta" class="text-[7px] text-slate-400 text-center"></p>
+            </div>
+
+            <!-- Results Summary -->
+            <div id="summary" class="hidden space-y-3 animate-in slide-in-from-bottom duration-400">
+                <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+                    <p class="text-[8px] font-black text-emerald-600 uppercase tracking-widest">Analysis Complete</p>
+                    <div class="flex items-end gap-2 mt-1">
+                        <span id="count-num" class="text-2xl font-black text-emerald-700">0</span>
+                        <span class="text-[8px] font-bold text-emerald-500 mb-0.5">Tables Found</span>
+                    </div>
+                    <p id="shape-brk" class="text-[7px] text-emerald-500 mt-0.5"></p>
+                </div>
+
+                <div class="bg-slate-50 border border-slate-100 rounded-xl p-3 space-y-1.5">
+                    <p class="text-[8px] font-black text-slate-400 uppercase tracking-widest">Pipeline</p>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Total time</span><span id="s-time" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Preprocess</span><span id="s-prep" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>YOLO stage</span><span id="s-detect" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Dark aug</span><span id="s-aug" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>ROI refine</span><span id="s-roi" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Render</span><span id="s-render" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Tables refined</span><span id="s-refined" class="font-black text-slate-700">—</span></div>
+                    <div class="flex justify-between text-[7px] text-slate-500"><span>Avg confidence</span><span id="s-conf" class="font-black text-slate-700">—</span></div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Blueprint Name</label>
+                    <input id="bp-name" type="text"
+                        class="w-full bg-white border border-slate-200 rounded-lg py-2 px-3 text-xs font-medium focus:border-primary outline-none transition-colors"
+                        placeholder="e.g. Main Dining Hall" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 3: Save & Export -->
+        <div id="step3" class="p-6 pt-0 space-y-2 opacity-10 pointer-events-none transition-opacity duration-300">
+            <button id="btn-save" onclick="saveBlueprint()"
+                class="w-full py-3 bg-slate-900 text-white rounded-xl font-black text-[9px] uppercase tracking-widest flex items-center justify-center gap-2 hover:scale-[1.01] active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-sm">inventory_2</span>Save Blueprint
+            </button>
+            <button onclick="exportJson()"
+                class="w-full py-2.5 bg-white text-slate-400 border border-slate-200 rounded-xl font-black text-[9px] uppercase tracking-widest flex items-center justify-center gap-2 hover:text-primary hover:border-primary transition-colors">
+                <span class="material-symbols-outlined text-sm">download</span>Export JSON
+            </button>
+        </div>
+    </aside>
+
+    <!-- ══ MAIN CANVAS ═══════════════════════════════════════════════════════ -->
+    <main class="flex-1 flex flex-col overflow-hidden relative">
+
+        <!-- Manual Tools Toolbar (appears after detection) -->
+        <div id="toolbar" class="hidden items-center gap-2 px-4 py-2 bg-white border-b border-slate-100 z-20">
+            <span class="text-[8px] font-black text-slate-400 uppercase tracking-widest mr-2">Edit</span>
+
+            <button id="tool-select" onclick="setTool('select')"
+                title="Select / Inspect table" 
+                class="tool-btn active flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[8px] font-black uppercase text-slate-600 border border-slate-200 hover:border-primary hover:text-primary transition-colors">
+                <span class="material-symbols-outlined text-[14px]">touch_app</span>Select
+            </button>
+            <button id="tool-add" onclick="setTool('add')"
+                title="Click canvas to add a table"
+                class="tool-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[8px] font-black uppercase text-slate-600 border border-slate-200 hover:border-emerald-500 hover:text-emerald-600 transition-colors">
+                <span class="material-symbols-outlined text-[14px]">add_circle</span>Add Table
+            </button>
+            <button id="tool-delete" onclick="deleteSelected()"
+                title="Delete selected table"
+                class="tool-del flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[8px] font-black uppercase text-slate-500 border border-slate-200 hover:border-red-400 hover:text-red-500 transition-colors">
+                <span class="material-symbols-outlined text-[14px]">delete</span>Delete
+            </button>
+
+            <div class="w-px h-5 bg-slate-200 mx-1"></div>
+
+            <span class="text-[8px] text-slate-400">Seats:</span>
+            <button onclick="adjustSeats(-1)" class="w-6 h-6 rounded border border-slate-200 text-slate-500 text-xs font-black hover:border-primary hover:text-primary transition-colors">−</button>
+            <span id="seat-display" class="text-[9px] font-black text-slate-700 w-6 text-center">—</span>
+            <button onclick="adjustSeats(+1)" class="w-6 h-6 rounded border border-slate-200 text-slate-500 text-xs font-black hover:border-primary hover:text-primary transition-colors">+</button>
+
+            <div class="ml-auto flex items-center gap-2">
+                <span id="selection-label" class="text-[8px] font-black text-slate-400">No table selected</span>
+                <button onclick="clearSelection()" class="text-[7px] text-slate-300 hover:text-red-400 transition-colors font-bold uppercase">✕ Clear</button>
+            </div>
+        </div>
+
+        <!-- Canvas container -->
+        <div class="flex-1 relative overflow-hidden flex items-center justify-center p-6 lg:p-8">
+            <!-- Dot grid -->
+            <div class="absolute inset-0 pointer-events-none opacity-[0.03]"
+                 style="background-image: radial-gradient(#000 1px, transparent 1px); background-size: 28px 28px;"></div>
+
+            <div id="canvas-container"
+                 class="relative w-full max-w-5xl bg-white rounded-2xl border-2 border-dashed border-slate-200 shadow-xl overflow-hidden transition-all duration-500 min-h-[420px] flex items-center justify-center"
+                 style="cursor: crosshair;">
+
+                <!-- Placeholder -->
+                <div id="placeholder" class="text-center absolute select-none">
+                    <div class="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                        <span class="material-symbols-outlined text-2xl text-slate-300">image_search</span>
+                    </div>
+                    <p class="text-[9px] font-black text-slate-300 uppercase tracking-widest">Awaiting Blueprint Upload</p>
+                </div>
+
+                <!-- Image -->
+                <img id="preview-img" class="hidden max-w-full max-h-[65vh] object-contain block" />
+
+                <!-- SVG overlay for interactive polygon + click targets -->
+                <svg id="svg-overlay"
+                     class="absolute inset-0 w-full h-full"
+                     xmlns="http://www.w3.org/2000/svg"
+                     style="pointer-events: none;"></svg>
+            </div>
+        </div>
+
+        <!-- Inspector panel (slides in from right when table selected) -->
+        <div id="inspector"
+             class="absolute right-0 top-0 bottom-0 w-60 bg-white border-l border-slate-100 shadow-2xl translate-x-full transition-transform duration-300 z-30 flex flex-col">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+                <p class="text-[9px] font-black text-slate-700 uppercase tracking-widest">Table Inspector</p>
+                <button onclick="clearSelection()" class="text-slate-300 hover:text-slate-600 transition-colors">
+                    <span class="material-symbols-outlined text-sm">close</span>
+                </button>
+            </div>
+            <div class="p-4 space-y-4 flex-1 overflow-y-auto">
+                <div>
+                    <p class="text-[8px] font-black text-slate-400 uppercase mb-1">Label</p>
+                    <input id="insp-label" type="text"
+                        class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-black text-slate-700 focus:border-primary outline-none"
+                        oninput="updateSelectedField('label', this.value)" />
+                </div>
+                <div>
+                    <p class="text-[8px] font-black text-slate-400 uppercase mb-2">Seats</p>
+                    <div class="flex items-center gap-3">
+                        <button onclick="adjustSeats(-1)" class="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 font-black text-lg hover:border-primary hover:text-primary transition-colors">−</button>
+                        <span id="insp-seats" class="text-xl font-black text-slate-700 w-8 text-center">—</span>
+                        <button onclick="adjustSeats(+1)" class="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 font-black text-lg hover:border-primary hover:text-primary transition-colors">+</button>
+                    </div>
+                </div>
+                <div>
+                    <p class="text-[8px] font-black text-slate-400 uppercase mb-2">Shape</p>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button onclick="updateSelectedField('shape','round')"       class="shape-btn py-1.5 rounded-lg border border-slate-200 text-[8px] font-black uppercase text-slate-500 hover:border-primary hover:text-primary transition-colors">Round</button>
+                        <button onclick="updateSelectedField('shape','square')"      class="shape-btn py-1.5 rounded-lg border border-slate-200 text-[8px] font-black uppercase text-slate-500 hover:border-primary hover:text-primary transition-colors">Square</button>
+                        <button onclick="updateSelectedField('shape','rectangular')" class="shape-btn py-1.5 rounded-lg border border-slate-200 text-[8px] font-black uppercase text-slate-500 hover:border-primary hover:text-primary transition-colors">Rect</button>
+                        <button onclick="updateSelectedField('shape','polygon')"     class="shape-btn py-1.5 rounded-lg border border-slate-200 text-[8px] font-black uppercase text-slate-500 hover:border-primary hover:text-primary transition-colors">Polygon</button>
+                    </div>
+                </div>
+                <div>
+                    <p class="text-[8px] font-black text-slate-400 uppercase mb-1">Confidence</p>
+                    <div id="insp-conf" class="text-base font-black text-slate-700">—</div>
+                </div>
+                <div>
+                    <p class="text-[8px] font-black text-slate-400 uppercase mb-1">Type</p>
+                    <div id="insp-type" class="text-[9px] font-medium text-slate-500">—</div>
+                </div>
+            </div>
+            <div class="p-4 border-t border-slate-100">
+                <button onclick="deleteSelected()"
+                    class="w-full py-2.5 bg-red-50 text-red-500 border border-red-100 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-red-100 transition-colors flex items-center justify-center gap-2">
+                    <span class="material-symbols-outlined text-sm">delete</span>Remove Table
+                </button>
+            </div>
+        </div>
+    </main>
+</div>
+
+<style>
+.mode-btn.active  { border-color: var(--color-primary,#6366f1); color: var(--color-primary,#6366f1); background: color-mix(in srgb, var(--color-primary,#6366f1) 6%, transparent); }
+.tool-btn.active  { border-color: var(--color-primary,#6366f1); color: var(--color-primary,#6366f1); background: color-mix(in srgb, var(--color-primary,#6366f1) 6%, transparent); }
+.shape-btn.active { border-color: var(--color-primary,#6366f1); color: var(--color-primary,#6366f1); }
+#inspector.open   { transform: translateX(0); }
+</style>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let currentImage   = null;
+let detectedTables = [];
+let selectedIdx    = null;
+let currentTool    = 'select';
+let currentMode    = 'smart';
+let layoutId       = null;
+let imgNaturalW    = 1, imgNaturalH = 1;
+
+// ─── CSRF helper ──────────────────────────────────────────────────────────────
+const csrf = () => {
+    const inp = document.querySelector('[name=csrfmiddlewaretoken]');
+    if (inp) return inp.value;
+    const m = document.cookie.match(/csrftoken=([^;]+)/);
+    return m ? m[1] : '';
+};
+
+// ─── Mode selector ────────────────────────────────────────────────────────────
+const modeDescs = {
+    fast:  ' Fast: YOLO bounding boxes only. Maximum speed.',
+    smart: ' Smart: YOLO + tabletop contour refinement. Best accuracy.',
+};
+function setMode(m) {
+    currentMode = m;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(`mode-${m}`).classList.add('active');
+    document.getElementById('mode-desc').textContent = modeDescs[m];
+    document.getElementById('mode-badge').textContent = m === 'fast' ? 'Fast' : 'Smart';
+}
+
+// ─── Tool selector ────────────────────────────────────────────────────────────
+function setTool(t) {
+    currentTool = t;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+    const el = document.getElementById(`tool-${t}`);
+    if (el) el.classList.add('active');
+    // Cursor
+    const cont = document.getElementById('canvas-container');
+    cont.style.cursor = t === 'add' ? 'crosshair' : 'default';
+}
+
+// ─── Upload ───────────────────────────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+dropZone.onclick = () => fileInput.click();
+fileInput.onchange = e => loadImage(e.target.files[0]);
+dropZone.ondragover  = e => { e.preventDefault(); dropZone.classList.add('border-primary'); };
+dropZone.ondragleave = () => dropZone.classList.remove('border-primary');
+dropZone.ondrop = e => { e.preventDefault(); dropZone.classList.remove('border-primary'); loadImage(e.dataTransfer.files[0]); };
+
+function loadImage(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    currentImage = file;
+    document.getElementById('file-name').textContent = file.name;
+
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = document.getElementById('preview-img');
+        img.onload = () => {
+            imgNaturalW = img.naturalWidth;
+            imgNaturalH = img.naturalHeight;
+        };
+        img.src = e.target.result;
+        img.classList.remove('hidden');
+        document.getElementById('placeholder').classList.add('hidden');
+        document.getElementById('svg-overlay').innerHTML = '';
+
+        const cont = document.getElementById('canvas-container');
+        cont.classList.remove('border-dashed', 'border-slate-200');
+        cont.classList.add('border-transparent');
+
+        // Activate step 2
+        document.getElementById('step2').classList.remove('opacity-30', 'pointer-events-none');
+        markStep(1, true);
+    };
+    reader.readAsDataURL(file);
+}
+
+// ─── Detection ────────────────────────────────────────────────────────────────
+
+// Progress step helpers
+const STEPS = ['upload', 'yolo', 'roi', 'render'];
+const STEP_PCT = { upload: 15, yolo: 55, roi: 80, render: 100 };
+const STEP_ACTIVE_COLOR = 'bg-primary';
+const STEP_DONE_COLOR   = 'bg-emerald-400';
+
+function setStep(stepId, state) {
+    const dot = document.getElementById(`step-${stepId}-dot`);
+    const lbl = document.getElementById(`step-${stepId}-lbl`);
+    if (!dot || !lbl) return;
+    if (state === 'active') {
+        dot.className = `w-1.5 h-1.5 rounded-full ${STEP_ACTIVE_COLOR} animate-pulse`;
+        lbl.className = 'text-[8px] text-primary font-black transition-colors';
+    } else if (state === 'done') {
+        dot.className = `w-1.5 h-1.5 rounded-full ${STEP_DONE_COLOR}`;
+        lbl.className = 'text-[8px] text-emerald-500 transition-colors';
+    } else {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-200 transition-colors';
+        lbl.className = 'text-[8px] text-slate-400 transition-colors';
+    }
+    const pct = STEP_PCT[stepId] || 0;
+    document.getElementById('prog-bar').style.width = pct + '%';
+}
+
+function resetProgress() {
+    STEPS.forEach(s => setStep(s, 'idle'));
+    document.getElementById('prog-bar').style.width = '0%';
+    document.getElementById('loader-eta').textContent = '';
+}
+
+async function runDetect() {
+    if (!currentImage) { alert('Please upload an image first.'); return; }
+
+    clearSelection();
+    document.getElementById('svg-overlay').innerHTML = '';
+    document.getElementById('loader').classList.remove('hidden');
+    document.getElementById('summary').classList.add('hidden');
+    document.getElementById('btn-detect').classList.add('opacity-0', 'pointer-events-none');
+    resetProgress();
+
+    // Show upload step immediately
+    setStep('upload', 'active');
+    const tStart = Date.now();
+
+    // Simulate YOLO starting ~300ms after send
+    const fd = new FormData();
+    fd.append('image', currentImage);
+    fd.append('mode', currentMode);
+
+    // Kick off timed progress markers (heuristic for perceived speed)
+    const mode = currentMode;
+    const expectedMs = mode === 'fast' ? 1800 : 4000;
+    let stepTimer;
+    stepTimer = setTimeout(() => { setStep('upload', 'done'); setStep('yolo', 'active');  }, 300);
+    const roiTimeout   = setTimeout(() => { setStep('yolo',   'done'); setStep('roi',    'active'); }, Math.round(expectedMs * 0.45));
+    const renderTimeout= setTimeout(() => { setStep('roi',    'done'); setStep('render', 'active'); }, Math.round(expectedMs * 0.80));
+
+    try {
+        const res  = await fetch('/api/detect-tables/', { method: 'POST', body: fd });
+        const data = await res.json();
+
+        // Instant complete all steps
+        clearTimeout(stepTimer); clearTimeout(roiTimeout); clearTimeout(renderTimeout);
+        STEPS.forEach(s => setStep(s, 'done'));
+        const elapsed = ((Date.now() - tStart) / 1000).toFixed(1);
+        document.getElementById('loader-eta').textContent = `✓ Completed in ${elapsed}s`;
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (data.status !== 'ok') throw new Error(data.error || 'Detection failed');
+
+        detectedTables = data.tables;
+        layoutId       = data.layout_id;
+
+        if (data.floorplan_image) {
+            const img = document.getElementById('preview-img');
+            img.src   = data.floorplan_image + '?t=' + Date.now();
+        }
+
+        renderSvgOverlay();
+
+        // Stats panel
+        const meta = data.metadata || {};
+        const tm   = meta.timing_ms || {};
+        document.getElementById('summary').classList.remove('hidden');
+        document.getElementById('count-num').textContent  = data.count;
+        const rounds = data.tables.filter(t => t.shape === 'round').length;
+        const rects  = data.tables.length - rounds;
+        document.getElementById('shape-brk').textContent  = `${rounds} Round · ${rects} Rect/Poly`;
+        document.getElementById('s-time').textContent     = `${meta.processing_time ?? '?'}s`;
+        document.getElementById('s-prep').textContent     = tm.preprocess  ? `${tm.preprocess}ms`  : '—';
+        document.getElementById('s-detect').textContent   = tm.detection   ? `${tm.detection}ms`   : '—';
+        document.getElementById('s-aug').textContent      = tm.aug         ? `${tm.aug}ms`          : 'n/a';
+        document.getElementById('s-roi').textContent      = tm.roi         ? `${tm.roi}ms`          : 'n/a';
+        document.getElementById('s-render').textContent   = `${tm.render ?? '?'}ms`;
+        document.getElementById('s-refined').textContent  = `${meta.roi_refined ?? '?'}/${data.count}`;
+        document.getElementById('s-conf').textContent     = `${Math.round((meta.avg_confidence ?? 0) * 100)}%`;
+
+        document.getElementById('toolbar').classList.remove('hidden');
+        document.getElementById('toolbar').classList.add('flex');
+        document.getElementById('step3').classList.remove('opacity-10', 'pointer-events-none');
+        markStep(2, true);
+
+    } catch (err) {
+        clearTimeout(stepTimer); clearTimeout(roiTimeout); clearTimeout(renderTimeout);
+        console.error('[Detection]', err);
+        alert(`Detection failed: ${err.message}`);
+    } finally {
+        setTimeout(() => {
+            document.getElementById('loader').classList.add('hidden');
+            document.getElementById('btn-detect').classList.remove('opacity-0', 'pointer-events-none');
+        }, 800);
+    }
+}
+
+// ─── SVG Overlay ──────────────────────────────────────────────────────────────
+function renderSvgOverlay() {
+    const svg  = document.getElementById('svg-overlay');
+    const img  = document.getElementById('preview-img');
+    svg.innerHTML = '';
+
+    const iw = img.clientWidth;
+    const ih = img.clientHeight;
+    svg.setAttribute('viewBox', `0 0 ${iw} ${ih}`);
+    svg.style.pointerEvents = 'all';
+
+    detectedTables.forEach((t, i) => {
+        const poly    = t.polygon;
+        const distant = t.distant;
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('data-idx', i);
+        g.setAttribute('class', 'table-group');
+        g.style.cursor = 'pointer';
+
+        if (poly && poly.length >= 3) {
+            const pts = poly.map(p => `${(p[0]/100*iw).toFixed(1)},${(p[1]/100*ih).toFixed(1)}`).join(' ');
+            const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+            polygon.setAttribute('points', pts);
+            polygon.setAttribute('fill',   distant ? 'rgba(80,180,100,0.06)' : 'rgba(80,185,100,0.10)');
+            polygon.setAttribute('stroke', distant ? 'rgba(80,180,100,0.25)' : 'rgba(80,185,100,0.55)');
+            polygon.setAttribute('stroke-width', distant ? '1' : '1.5');
+            polygon.setAttribute('class', 'table-poly transition-all duration-200');
+            g.appendChild(polygon);
+        }
+
+        // Hit-area rect (invisible) for easy clicking
+        const bbox_x = t.x / 100 * iw, bbox_y = t.y / 100 * ih;
+        const bbox_w = t.width / 100 * iw, bbox_h = t.height / 100 * ih;
+        const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        hit.setAttribute('x', bbox_x); hit.setAttribute('y', bbox_y);
+        hit.setAttribute('width', bbox_w); hit.setAttribute('height', bbox_h);
+        hit.setAttribute('fill', 'transparent');
+        g.appendChild(hit);
+
+        // Click handler
+        g.onclick = (e) => { e.stopPropagation(); selectTable(i); };
+
+        svg.appendChild(g);
+
+        // Fade-in
+        g.style.opacity = '0';
+        setTimeout(() => { g.style.opacity = '1'; g.style.transition = 'opacity 0.4s'; }, 80 + i * 50);
+    });
+
+    // Canvas click — add table in 'add' mode
+    svg.onclick = (e) => {
+        if (currentTool !== 'add') return;
+        if (e.target !== svg) return;   // already bubbled from a group
+        addTableAt(e);
+    };
+}
+
+function highlightGroup(idx, highlight) {
+    const g = document.querySelector(`.table-group[data-idx="${idx}"]`);
+    if (!g) return;
+    const poly = g.querySelector('.table-poly');
+    if (!poly) return;
+    if (highlight) {
+        poly.setAttribute('fill',   'rgba(99,102,241,0.20)');
+        poly.setAttribute('stroke', 'rgba(99,102,241,0.80)');
+        poly.setAttribute('stroke-width', '2');
+    } else {
+        const t = detectedTables[idx];
+        const distant = t?.distant;
+        poly.setAttribute('fill',   distant ? 'rgba(80,180,100,0.06)' : 'rgba(80,185,100,0.10)');
+        poly.setAttribute('stroke', distant ? 'rgba(80,180,100,0.25)' : 'rgba(80,185,100,0.55)');
+        poly.setAttribute('stroke-width', distant ? '1' : '1.5');
+    }
+}
+
+// ─── Selection ────────────────────────────────────────────────────────────────
+function selectTable(idx) {
+    if (currentTool === 'add') return;
+
+    if (selectedIdx !== null && selectedIdx !== idx) {
+        highlightGroup(selectedIdx, false);
+    }
+    selectedIdx = idx;
+    highlightGroup(idx, true);
+
+    const t = detectedTables[idx];
+    document.getElementById('selection-label').textContent = `${t.label} selected`;
+    document.getElementById('seat-display').textContent = t.seats;
+
+    // Inspector
+    document.getElementById('insp-label').value  = t.label;
+    document.getElementById('insp-seats').textContent = t.seats;
+    document.getElementById('insp-conf').textContent  = `${Math.round(t.confidence * 100)}%`;
+    document.getElementById('insp-type').textContent  = `${t.shape} · ${t.distant ? 'distant' : 'close'} · src: ${t.polygon_source}`;
+
+    // Highlight shape buttons
+    document.querySelectorAll('.shape-btn').forEach(b => {
+        b.classList.toggle('active', b.textContent.trim() === t.shape);
+    });
+
+    document.getElementById('inspector').classList.add('open');
+}
+
+function clearSelection() {
+    if (selectedIdx !== null) {
+        highlightGroup(selectedIdx, false);
+        selectedIdx = null;
+    }
+    document.getElementById('selection-label').textContent = 'No table selected';
+    document.getElementById('seat-display').textContent = '—';
+    document.getElementById('inspector').classList.remove('open');
+}
+
+// ─── Delete ───────────────────────────────────────────────────────────────────
+function deleteSelected() {
+    if (selectedIdx === null) { alert('Select a table first.'); return; }
+    // Remove SVG group
+    const g = document.querySelector(`.table-group[data-idx="${selectedIdx}"]`);
+    if (g) g.remove();
+    detectedTables.splice(selectedIdx, 1);
+    clearSelection();
+    // Re-index remaining SVG groups
+    document.querySelectorAll('.table-group').forEach((el, i) => el.setAttribute('data-idx', i));
+    // Relabel
+    detectedTables.forEach((t, i) => t.label = `T${i + 1}`);
+    document.getElementById('count-num').textContent = detectedTables.length;
+}
+
+// ─── Add ──────────────────────────────────────────────────────────────────────
+function addTableAt(e) {
+    const svg  = document.getElementById('svg-overlay');
+    const rect = svg.getBoundingClientRect();
+    const img  = document.getElementById('preview-img');
+    const iw   = img.clientWidth, ih = img.clientHeight;
+
+    const svgX  = e.clientX - rect.left;
+    const svgY  = e.clientY - rect.top;
+    const xPct  = (svgX / iw) * 100;
+    const yPct  = (svgY / ih) * 100;
+    const wPct  = 8;
+    const hPct  = 6;
+
+    const newTable = {
+        label:          `T${detectedTables.length + 1}`,
+        x:              Math.max(0, xPct - wPct / 2),
+        y:              Math.max(0, yPct - hPct / 2),
+        width:          wPct,
+        height:         hPct,
+        shape:          'rectangular',
+        seats:          4,
+        confidence:     0.50,
+        polygon:        null,
+        polygon_source: 'manual',
+        distant:        false,
+        area_pct:       wPct * hPct,
+        label_cx:       Math.round(svgX),
+        label_cy:       Math.round(svgY),
+    };
+    detectedTables.push(newTable);
+    renderSvgOverlay();
+    selectTable(detectedTables.length - 1);
+    document.getElementById('count-num').textContent = detectedTables.length;
+
+    // Switch back to select tool
+    setTool('select');
+}
+
+// ─── Seat adjust ──────────────────────────────────────────────────────────────
+function adjustSeats(delta) {
+    if (selectedIdx === null) return;
+    const t = detectedTables[selectedIdx];
+    t.seats = Math.max(1, Math.min(20, (t.seats || 1) + delta));
+    document.getElementById('seat-display').textContent = t.seats;
+    document.getElementById('insp-seats').textContent   = t.seats;
+}
+
+// ─── Generic field update (inspector) ────────────────────────────────────────
+function updateSelectedField(field, value) {
+    if (selectedIdx === null) return;
+    detectedTables[selectedIdx][field] = value;
+    if (field === 'shape') {
+        document.querySelectorAll('.shape-btn').forEach(b => {
+            b.classList.toggle('active', b.textContent.trim() === value);
+        });
+    }
+}
+
+// ─── Save ─────────────────────────────────────────────────────────────────────
+async function saveBlueprint() {
+    if (!detectedTables.length) { alert('Run detection first.'); return; }
+    const btn = document.getElementById('btn-save');
+    btn.disabled = true;
+    btn.innerHTML = `<div class="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div><span>Saving…</span>`;
+
+    const fd = new FormData();
+    fd.append('name',   document.getElementById('bp-name').value || `Blueprint ${new Date().toLocaleDateString()}`);
+    fd.append('image',  currentImage);
+    fd.append('tables', JSON.stringify(detectedTables));
+
+    try {
+        const res  = await fetch('/api/layouts/', {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrf() },
+            body: fd,
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'success') {
+            btn.textContent = '✓ Saved!';
+            btn.classList.add('bg-emerald-600');
+            setTimeout(() => window.location.href = `/floor-plan/?layout=${data.layout_id}`, 900);
+        } else {
+            throw new Error(data.error || 'Save failed');
+        }
+    } catch (err) {
+        console.error(err);
+        alert(`Save failed: ${err.message}`);
+        btn.disabled = false;
+        btn.innerHTML = `<span class="material-symbols-outlined text-sm">inventory_2</span>Save Blueprint`;
+    }
+}
+
+// ─── Export JSON ──────────────────────────────────────────────────────────────
+function exportJson() {
+    if (!detectedTables.length) return;
+    const payload = {
+        name:      document.getElementById('bp-name').value || 'Blueprint',
+        timestamp: new Date().toISOString(),
+        mode:      currentMode,
+        tables:    detectedTables,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a    = Object.assign(document.createElement('a'), {
+        href:     URL.createObjectURL(blob),
+        download: `${payload.name.replace(/\s+/g,'_').toLowerCase()}.json`,
+    });
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}
+
+// ─── Step badge helper ────────────────────────────────────────────────────────
+function markStep(n, done) {
+    const badge = document.getElementById(`s${n}-badge`);
+    if (!done) return;
+    badge.className = 'w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[8px] font-black';
+    badge.innerHTML = '✓';
+}
+
+// ─── Keyboard shortcuts ───────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedIdx !== null && document.activeElement.tagName !== 'INPUT') {
+            deleteSelected();
+        }
+    }
+    if (e.key === 'Escape') clearSelection();
+    if (e.key === 'a' || e.key === 'A') setTool('add');
+    if (e.key === 's' || e.key === 'S') setTool('select');
+});
+</script>
+{% endblock %}

@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+*.log
+
+# AI / ML
+*.pt
+*.pth
+*.zip
+runs/
+weights/
+dataset/
+
+# OS
+.DS_Store
+Thumbs.db

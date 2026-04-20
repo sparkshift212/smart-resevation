@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | The Curator{% endblock %}
+
+{% block top_bar_left %}
+    <h2 class="text-xl font-extrabold tracking-tight">Main Dining Room</h2>
+    <span id="shift-badge" class="px-3 py-1 bg-emerald-50 text-emerald-600 text-[10px] font-black uppercase rounded-full tracking-widest">Loading...</span>
+{% endblock %}
+
+{% block content %}
+<div id="landing-root" class="p-4 lg:p-8 space-y-6 lg:space-y-8 no-scrollbar overflow-y-auto max-h-[calc(100vh-4rem)]">
+    <!-- Loading State -->
+    <div id="landing-loading" class="flex items-center justify-center h-64">
+        <div class="text-center">
+            <div class="w-8 h-8 border-3 border-primary/20 border-t-primary rounded-full animate-spin mx-auto mb-4"></div>
+            <p class="text-xs font-black text-slate-400 uppercase tracking-widest">Connecting to live data...</p>
+        </div>
+    </div>
+
+    <!-- Real Content (hidden until data loads) -->
+    <div id="landing-content" class="hidden space-y-6 lg:space-y-8">
+        <!-- Summary Section -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 lg:gap-6">
+            <div class="bg-white p-5 lg:p-6 rounded-2xl shadow-sm border border-slate-100 transition-all hover:shadow-md">
+                <div class="flex justify-between items-start mb-3 lg:mb-4">
+                    <div class="p-2 bg-blue-50 rounded-lg">
+                        <span class="material-symbols-outlined text-primary text-xl lg:text-2xl" style="font-variation-settings: 'FILL' 1;">book_online</span>
+                    </div>
+                    <span id="stat-trend" class="text-[10px] lg:text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full">—</span>
+                </div>
+                <p class="text-slate-400 text-[10px] lg:text-xs font-bold uppercase tracking-widest mb-1">Today's Bookings</p>
+                <h3 id="stat-bookings" class="text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900">—</h3>
+            </div>
+            
+            <div class="bg-white p-5 lg:p-6 rounded-2xl shadow-sm border border-slate-100 transition-all hover:shadow-md">
+                <div class="flex justify-between items-start mb-3 lg:mb-4">
+                    <div class="p-2 bg-red-50 rounded-lg">
+                        <span class="material-symbols-outlined text-tertiary text-xl lg:text-2xl" style="font-variation-settings: 'FILL' 1;">groups</span>
+                    </div>
+                    <span id="stat-tables-info" class="text-[10px] lg:text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-full">—</span>
+                </div>
+                <p class="text-slate-400 text-[10px] lg:text-xs font-black uppercase tracking-widest mb-1">Today's Covers</p>
+                <h3 id="stat-covers" class="text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900">—</h3>
+            </div>
+            
+            <div class="bg-white p-5 lg:p-6 rounded-2xl shadow-sm border border-slate-100 transition-all hover:shadow-md sm:col-span-2 md:col-span-1">
+                <div class="flex justify-between items-start mb-3 lg:mb-4">
+                    <div class="p-2 bg-blue-50 rounded-lg">
+                        <span class="material-symbols-outlined text-primary text-xl lg:text-2xl" style="font-variation-settings: 'FILL' 1;">event_seat</span>
+                    </div>
+                    <span id="stat-available-badge" class="text-[10px] lg:text-xs font-bold text-primary bg-blue-100/50 px-2 py-1 rounded-full">—</span>
+                </div>
+                <p class="text-slate-400 text-[10px] lg:text-xs font-bold uppercase tracking-widest mb-1">Live Availability</p>
+                <h3 id="stat-occupancy" class="text-2xl lg:text-3xl font-extrabold tracking-tight text-primary">—</h3>
+            </div>
+        </section>
+
+        <!-- Operational Split -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 pb-12">
+            <div class="lg:col-span-2 space-y-4 lg:space-y-6">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-[10px] lg:text-sm font-black uppercase tracking-widest text-slate-400">Current Arrivals</h3>
+                    <a href="{% url 'reservations' %}" class="text-[10px] lg:text-xs font-bold text-primary hover:underline">View All</a>
+                </div>
+                <div class="bg-white rounded-2xl lg:rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                    <div id="arrivals-list" class="divide-y divide-slate-50">
+                        <!-- Filled by JS -->
+                    </div>
+                    <div id="arrivals-empty" class="hidden p-8 lg:p-12 text-center">
+                        <span class="material-symbols-outlined text-3xl lg:text-4xl text-slate-200 mb-2">event_busy</span>
+                        <p class="text-[10px] lg:text-xs font-black text-slate-300 uppercase tracking-widest">No arrivals scheduled</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-span-1 space-y-6 lg:space-y-8">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-[10px] lg:text-sm font-black uppercase tracking-widest text-slate-400">Quick Actions</h3>
+                </div>
+                <div class="space-y-4">
+                    <a href="{% url 'reservations' %}" class="w-full bg-slate-900 text-white p-4 lg:p-6 rounded-2xl lg:rounded-3xl flex items-center gap-4 lg:gap-6 shadow-xl hover:scale-[1.02] active:scale-95 transition-all block">
+                        <div class="w-10 h-10 lg:w-12 lg:h-12 rounded-xl lg:rounded-2xl bg-white/10 flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-xl lg:text-2xl">add_task</span>
+                        </div>
+                        <div class="text-left overflow-hidden">
+                            <p class="text-xs lg:text-sm font-black truncate">New Reservation</p>
+                            <p class="text-[9px] lg:text-[10px] font-bold text-slate-400 truncate tracking-tight">Quick-seated booking</p>
+                        </div>
+                    </a>
+                    <div id="alert-card" class="p-6 lg:p-8 bg-blue-600 rounded-2xl lg:rounded-3xl text-white relative overflow-hidden group">
+                        <div class="relative z-10">
+                            <h4 id="alert-title" class="text-base lg:text-lg font-black mb-1 leading-tight">—</h4>
+                            <p class="text-[9px] lg:text-[10px] font-bold text-blue-100/60 uppercase tracking-widest mb-4 lg:mb-6">System Status</p>
+                            <p id="alert-desc" class="text-[11px] lg:text-xs font-bold leading-relaxed opacity-80 max-w-[200px] mb-6 lg:mb-0">—</p>
+                            <a href="{% url 'dashboard' %}" class="mt-0 lg:mt-6 inline-block bg-white text-blue-600 px-5 lg:px-6 py-2 rounded-full text-[9px] lg:text-[10px] font-black uppercase tracking-widest hover:bg-blue-50 transition-colors">Open Engine</a>
+                        </div>
+                        <div class="absolute -right-8 -bottom-8 w-32 lg:w-40 h-32 lg:h-40 bg-white/10 rounded-full blur-2xl group-hover:scale-125 transition-transform"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        const res = await fetch('/api/dashboard-stats/');
+        const data = await res.json();
+
+        // Stats cards
+        document.getElementById('stat-bookings').textContent = data.reservations_today;
+        document.getElementById('stat-covers').textContent = data.covers_today;
+        document.getElementById('stat-occupancy').textContent = data.occupancy_pct + '%';
+        document.getElementById('stat-available-badge').textContent = data.available_tables + ' Available';
+        document.getElementById('stat-tables-detail').textContent = 
+            data.occupied_tables + '/' + data.total_tables + ' Tables Booked';
+        document.getElementById('stat-tables-info').textContent = 
+            data.occupied_tables > 0 ? 'Active' : 'Quiet';
+        document.getElementById('stat-trend').textContent = 
+            data.reservations_today > 0 ? 'Live' : 'No Data';
+
+        // Shift badge
+        document.getElementById('shift-badge').textContent = 
+            data.reservations_today > 0 ? 'Active Shift' : 'No Shift';
+
+        // Arrivals list
+        const list = document.getElementById('arrivals-list');
+        const empty = document.getElementById('arrivals-empty');
+
+        if (data.upcoming_arrivals.length === 0) {
+            empty.classList.remove('hidden');
+        } else {
+            data.upcoming_arrivals.forEach(a => {
+                const statusColor = a.status === 'confirmed' ? 'text-emerald-500' : 'text-blue-500';
+                const bgColor = a.status === 'confirmed' ? 'bg-blue-50 text-primary' : 'bg-red-50 text-tertiary';
+                list.innerHTML += `
+                    <div class="p-6 flex items-center justify-between group hover:bg-slate-50 transition-colors">
+                        <div class="flex items-center gap-4">
+                            <div class="w-10 h-10 rounded-full ${bgColor} flex items-center justify-center font-black uppercase text-xs">${a.initials}</div>
+                            <div>
+                                <h4 class="text-sm font-bold text-slate-900 leading-none mb-1">${a.guest_name}</h4>
+                                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Party of ${a.party_size} • ${a.table_label}</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-sm font-black text-slate-900">${a.time}</p>
+                            <p class="text-[8px] font-black ${statusColor} uppercase">${a.status}</p>
+                        </div>
+                    </div>`;
+            });
+        }
+
+        // Alert card
+        const count = data.upcoming_arrivals.length;
+        document.getElementById('alert-title').textContent = 
+            count > 3 ? 'Peak Shift Approaching' : (count > 0 ? 'Arrivals Expected' : 'Quiet Period');
+        document.getElementById('alert-desc').textContent = 
+            count > 0 ? `You have ${count} upcoming arrivals.` : 'No reservations for the current shift.';
+
+        // Show content
+        document.getElementById('landing-loading').classList.add('hidden');
+        document.getElementById('landing-content').classList.remove('hidden');
+
+    } catch (err) {
+        console.error('Dashboard load failed:', err);
+        document.getElementById('landing-loading').innerHTML = 
+            '<p class="text-red-500 text-sm font-bold">Failed to connect to API. Check server.</p>';
+    }
+});
+</script>
+{% endblock %}

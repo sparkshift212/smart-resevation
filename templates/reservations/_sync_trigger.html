@@ -1,0 +1,12 @@
+{# Reusable trigger toggle checkbox for webhook events #}
+<label class="flex items-center justify-between p-3 bg-slate-50 rounded-xl cursor-pointer
+               hover:border-primary/20 border border-transparent hover:bg-white
+               transition-all {% if not checked %}opacity-60{% endif %}">
+    <span class="text-sm font-medium text-slate-700">{{ label }}</span>
+    <input type="checkbox"
+           name="{{ field_name }}"
+           data-trigger-checkbox
+           {% if checked %}checked{% endif %}
+           class="rounded text-primary focus:ring-primary focus:ring-2 w-5 h-5
+                  cursor-pointer transition-opacity"/>
+</label>

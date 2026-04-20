@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block title %}Reservations | The Curator{% endblock %}
+
+{% block top_bar_left %}
+    <h2 class="text-xl font-extrabold tracking-tight">Reservations Hub</h2>
+    <span class="px-3 py-1 bg-blue-50 text-primary text-[10px] font-black uppercase rounded-full tracking-widest">Guest Log</span>
+{% endblock %}
+
+{% block content %}
+<div class="p-4 lg:p-8 space-y-4 lg:space-y-6 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar">
+    <!-- Clean Influx View -->
+    <div class="mb-4">
+        <h2 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Live Guest Influx</h2>
+    </div>
+
+    <!-- Loading State -->
+    <div id="res-loading" class="flex items-center justify-center h-40">
+        <div class="w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+    </div>
+
+    <!-- Reservations Table (Desktop Only) -->
+    <div id="res-table" class="hidden lg:block bg-white rounded-[2rem] overflow-hidden shadow-sm border border-slate-100">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-slate-50/50">
+                    <th class="px-8 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Guest</th>
+                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Time</th>
+                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Party</th>
+                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Table</th>
+                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Status</th>
+                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="res-body" class="divide-y divide-slate-50">
+                <!-- Filled by JS -->
+                 
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Reservations Grid (Mobile Only) -->
+    <div id="res-grid" class="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Filled by JS -->
+    </div>
+
+    <div id="res-empty" class="hidden text-center py-20">
+        <span class="material-symbols-outlined text-5xl text-slate-200 mb-4">calendar_month</span>
+        <p class="text-sm font-black text-slate-300 uppercase tracking-widest">No reservations match your filter</p>
+    </div>
+
+    <div id="res-footer" class="hidden p-6 lg:flex items-center justify-between border-t border-slate-50 bg-slate-50/30 rounded-b-[2rem]">
+        <p id="res-count" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">—</p>
+    </div>
+</div>
+
+<script>
+let allReservations = [];
+let currentFilter = 'all';
+
+const statusColors = {
+    pending:   { bg: 'bg-amber-50', text: 'text-amber-600' },
+    confirmed: { bg: 'bg-emerald-50', text: 'text-emerald-600' },
+    seated:    { bg: 'bg-blue-50', text: 'text-blue-600' },
+    completed: { bg: 'bg-slate-50', text: 'text-slate-500' },
+    cancelled: { bg: 'bg-red-50', text: 'text-red-500' },
+    no_show:   { bg: 'bg-red-50', text: 'text-red-400' },
+};
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+function renderReservations(list) {
+    const tbody = document.getElementById('res-body');
+    const rgrid = document.getElementById('res-grid');
+    const empty = document.getElementById('res-empty');
+    const table = document.getElementById('res-table');
+    const count = document.getElementById('res-count');
+    const footer = document.getElementById('res-footer');
+
+    tbody.innerHTML = '';
+    rgrid.innerHTML = '';
+
+    if (list.length === 0) {
+        table.classList.add('hidden');
+        rgrid.classList.add('hidden');
+        empty.classList.remove('hidden');
+        footer.classList.add('hidden');
+        return;
+    }
+
+    table.classList.remove('hidden');
+    rgrid.classList.remove('hidden');
+    empty.classList.add('hidden');
+    footer.classList.remove('hidden');
+    count.textContent = `Showing ${list.length} reservation${list.length > 1 ? 's' : ''}`;
+
+    list.forEach(r => {
+        const colors = statusColors[r.status] || statusColors.pending;
+        const initials = r.client.first_name[0] + r.client.last_name[0];
+        const bgColor = r.status === 'confirmed' ? 'bg-blue-50 text-primary' : 'bg-red-50 text-tertiary';
+
+        // Table Row (Desktop)
+        tbody.innerHTML += `
+            <tr class="group hover:bg-slate-50/50 transition-colors">
+                <td class="px-8 py-6">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full ${bgColor} flex items-center justify-center font-black uppercase text-xs">${initials}</div>
+                        <div>
+                            <p class="text-sm font-extrabold text-slate-900 leading-none mb-1">${r.client.full_name}</p>
+                            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">${r.special_requests || r.source_display}</p>
+                        </div>
+                    </div>
+                </td>
+                <td class="px-6 py-6 text-center font-black text-sm text-slate-900">${r.start_time.slice(0, 5)}</td>
+                <td class="px-6 py-6 text-center">
+                    <span class="px-3 py-1 bg-slate-100 rounded-lg text-xs font-black uppercase">${r.party_size} Pax</span>
+                </td>
+                <td class="px-6 py-6 text-center">
+                    <span class="text-[10px] font-black uppercase px-3 py-1 border border-slate-100 rounded-lg text-slate-500">${r.table.label}</span>
+                </td>
+                <td class="px-6 py-6">
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${colors.bg} ${colors.text}">${r.status_display}</span>
+                </td>
+                <td class="px-6 py-6 text-right">
+                    <div class="flex gap-2 justify-end">
+                        ${r.status === 'pending' ? `<button onclick="changeStatus(${r.id}, 'confirmed')" class="text-[8px] font-black uppercase px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors">Confirm</button>` : ''}
+                        ${r.status === 'confirmed' ? `<button onclick="changeStatus(${r.id}, 'seated')" class="text-[8px] font-black uppercase px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors">Seat</button>` : ''}
+                        <button onclick="changeStatus(${r.id}, 'cancelled')" class="text-slate-300 hover:text-red-500 transition-colors">
+                            <span class="material-symbols-outlined text-lg">close</span>
+                        </button>
+                    </div>
+                </td>
+            </tr>`;
+
+        // Card Grid (Mobile)
+        rgrid.innerHTML += `
+            <div class="bg-white p-5 rounded-[1.5rem] border border-slate-100 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-full ${bgColor} flex items-center justify-center font-black uppercase text-[10px]">${initials}</div>
+                        <div>
+                            <p class="text-[13px] font-extrabold text-slate-900 leading-tight">${r.client.full_name}</p>
+                            <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">${r.start_time.slice(0, 5)}</p>
+                        </div>
+                    </div>
+                    <span class="px-2 py-1 rounded-full text-[8px] font-black uppercase tracking-widest ${colors.bg} ${colors.text}">${r.status_display}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-3 py-1.5 bg-slate-50 rounded-lg text-[9px] font-black uppercase tracking-widest text-slate-600">${r.party_size} Pax</span>
+                    <span class="px-3 py-1.5 bg-slate-50 rounded-lg text-[9px] font-black uppercase tracking-widest text-slate-600">Table ${r.table.label}</span>
+                </div>
+                ${r.special_requests ? `<p class="text-[10px] font-medium text-slate-500 italic bg-slate-50/50 p-2 rounded-xl">"${r.special_requests}"</p>` : ''}
+                <div class="flex gap-2 pt-2">
+                    ${r.status === 'pending' ? `<button onclick="changeStatus(${r.id}, 'confirmed')" class="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-black text-[9px] uppercase tracking-widest">Confirm</button>` : ''}
+                    ${r.status === 'confirmed' ? `<button onclick="changeStatus(${r.id}, 'seated')" class="flex-1 py-3 bg-primary text-white rounded-xl font-black text-[9px] uppercase tracking-widest">Seat Guest</button>` : ''}
+                    <button onclick="changeStatus(${r.id}, 'cancelled')" class="px-4 py-3 bg-slate-100 text-slate-400 rounded-xl hover:bg-red-50 hover:text-red-500 transition-all">
+                        <span class="material-symbols-outlined text-lg leading-none">close</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    });
+}
+
+function filterStatus(s) {
+    currentFilter = s;
+    const filtered = s === 'all' ? allReservations : allReservations.filter(r => r.status === s);
+    renderReservations(filtered);
+}
+
+
+async function changeStatus(id, newStatus) {
+    await fetch(`/api/reservations/${id}/status/`, {
+        method: 'PATCH',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken'),
+        },
+        body: JSON.stringify({ status: newStatus }),
+    });
+    loadReservations();
+}
+
+async function loadReservations() {
+    const res = await fetch('/api/reservations/?ordering=date,start_time', {
+        credentials: 'same-origin'
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+        console.error("Fetch failed", data);
+        allReservations = [];
+    } else {
+        allReservations = data.results || (Array.isArray(data) ? data : []);
+    }
+
+    
+    document.getElementById('res-loading').classList.add('hidden');
+    filterStatus(currentFilter);
+}
+
+
+document.addEventListener('DOMContentLoaded', loadReservations);
+</script>
+{% endblock %}

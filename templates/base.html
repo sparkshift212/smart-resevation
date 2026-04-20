@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>{% block title %}The Curator | Management{% endblock %}</title>
+    
+    <!-- Premium Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+    
+    <!-- Tailwind Configuration -->
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "primary": "#23459f",
+                        "primary-container": "#3f5eb9",
+                        "secondary": "#555f6d",
+                        "tertiary": "#9c0010",
+                        "background": "#f8f9fb",
+                        "surface": "#ffffff",
+                        "on-surface": "#191c1e",
+                        "on-surface-variant": "#444652",
+                    },
+                    "borderRadius": {
+                        "xl": "0.75rem",
+                        "2xl": "1rem",
+                        "3xl": "1.5rem",
+                    }
+                },
+            },
+        }
+    </script>
+    <style>
+        body { font-family: 'Manrope', sans-serif; }
+        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        {% block extra_css %}{% endblock %}
+    </style>
+</head>
+<body class="bg-background text-on-surface antialiased overflow-x-hidden">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity duration-300 opacity-0"></div>
+
+    <!-- Global Sidebar -->
+    <aside id="sidebar" class="fixed left-0 top-0 h-full w-64 p-6 flex flex-col gap-4 bg-white shadow-[40px_0_40px_-20px_rgba(0,0,0,0.04)] z-50 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
+        <div class="mb-8 px-2 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white">
+                    <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">restaurant</span>
+                </div>
+                <h1 class="text-lg font-black text-slate-900 tracking-tighter">The Curator</h1>
+            </div>
+            <!-- Close button for mobile -->
+            <button id="close-sidebar" class="lg:hidden p-2 text-slate-400 hover:text-primary transition-colors">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        
+        <nav class="flex-1 flex flex-col gap-1 overflow-y-auto no-scrollbar">
+            <!-- Fixed Nav: Live Status -->
+            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'dashboard' %}">
+                <span class="material-symbols-outlined text-lg">broadcast_on_home</span>
+                <span class="text-sm">Live Engine</span>
+            </a>
+
+            <!-- Fixed Nav: Reservations -->
+            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'reservations' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'reservations' %}">
+                <span class="material-symbols-outlined text-lg">calendar_month</span>
+                <span class="text-sm">Reservations</span>
+            </a>
+
+
+            <!-- Fixed Nav: Floor Plan -->
+            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'floor_plan' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'floor_plan' %}">
+                <span class="material-symbols-outlined text-lg">layers</span>
+                <span class="text-sm">Floor Plan</span>
+            </a>
+
+            <!-- Fixed Nav: AI Vision -->
+            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'ai_detection' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'ai_detection' %}">
+                <span class="material-symbols-outlined text-lg">psychology</span>
+                <span class="text-sm">AI Blueprint</span>
+            </a>
+
+            <!-- Fixed Nav: Website Sync -->
+            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'website_sync' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'website_sync' %}">
+                <span class="material-symbols-outlined text-lg">sync</span>
+                <span class="text-sm">Website Sync</span>
+            </a>
+        </nav>
+
+        <div class="mt-auto pt-6 border-t border-slate-100 flex flex-col gap-1">
+            <a class="flex items-center gap-3 px-4 py-3 text-red-500 hover:bg-slate-50 transition-all rounded-xl" href="/admin/logout/">
+                <span class="material-symbols-outlined text-lg">logout</span>
+                <span class="text-sm">Sign Out</span>
+            </a>
+        </div>
+    </aside>
+
+    <main class="lg:ml-64 min-h-screen transition-all duration-300">
+        <!-- Top App Bar -->
+        <header class="flex justify-between items-center px-4 lg:px-8 w-full h-16 bg-white/80 backdrop-blur-md border-b border-slate-100 sticky top-0 z-40">
+            <div class="flex items-center gap-4">
+                <button id="toggle-sidebar" class="lg:hidden p-2 text-slate-400 hover:text-primary transition-colors">
+                    <span class="material-symbols-outlined">menu</span>
+                </button>
+                <div class="hidden lg:block">
+                   {% block top_bar_left %}{% endblock %}
+                </div>
+                <!-- Small screen title -->
+                <div class="lg:hidden font-black text-slate-900 tracking-tighter">
+                    The Curator
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-2 lg:gap-4">
+                <button class="p-2 text-slate-400 hover:text-primary transition-colors">
+                    <span class="material-symbols-outlined">notifications</span>
+                </button>
+                <div class="h-8 w-[1px] bg-slate-100 mx-1 lg:mx-2"></div>
+                <div class="flex items-center gap-2 lg:gap-3">
+                    <div class="text-right hidden sm:block">
+                        <p class="text-xs font-black leading-tight text-slate-900">Julian Marc</p>
+                        <p class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Maitre D'</p>
+                    </div>
+                    <div class="w-8 h-8 rounded-lg bg-primary shadow-sm"></div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Page Content -->
+        <div class="p-4 lg:p-0">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <script>
+        const sidebar = document.getElementById('sidebar');
+        const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+        const toggleSidebarBtn = document.getElementById('toggle-sidebar');
+        const closeSidebarBtn = document.getElementById('close-sidebar');
+
+        const toggleSidebar = (show) => {
+            if (show) {
+                sidebar.classList.remove('-translate-x-full');
+                sidebarBackdrop.classList.remove('hidden');
+                setTimeout(() => sidebarBackdrop.classList.add('opacity-100'), 10);
+                document.body.classList.add('overflow-hidden');
+            } else {
+                sidebar.classList.add('-translate-x-full');
+                sidebarBackdrop.classList.remove('opacity-100');
+                setTimeout(() => sidebarBackdrop.classList.add('hidden'), 300);
+                document.body.classList.remove('overflow-hidden');
+            }
+        };
+
+        if (toggleSidebarBtn) toggleSidebarBtn.onclick = () => toggleSidebar(true);
+        if (closeSidebarBtn) closeSidebarBtn.onclick = () => toggleSidebar(false);
+        if (sidebarBackdrop) sidebarBackdrop.onclick = () => toggleSidebar(false);
+
+        // Close sidebar on navigation (mobile)
+        document.querySelectorAll('#sidebar nav a').forEach(link => {
+            link.onclick = () => {
+                if (window.innerWidth < 1024) toggleSidebar(false);
+            };
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
