@@ -12,7 +12,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-me-in-production')
 DEBUG = config('DEBUG', default=True, cast=bool)
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost').split(',')
-CSRF_TRUSTED_ORIGINS = ['http://127.0.0.1:8000', 'http://localhost:8000']
+# Build CSRF_TRUSTED_ORIGINS from ALLOWED_HOSTS + localhost
+_allowed = config('ALLOWED_HOSTS', default='127.0.0.1,localhost').split(',')
+CSRF_TRUSTED_ORIGINS = (
+    ['http://127.0.0.1:8000', 'http://localhost:8000']
+    + [f'http://{h}' for h in _allowed if h not in ('127.0.0.1', 'localhost')]
+    + [f'https://{h}' for h in _allowed if h not in ('127.0.0.1', 'localhost')]
+)
 
 # Public and Secret Keys for API Validation (comma-separated from .env)
 PK_KEYS = config('PK_KEYS', default='').split(',')
