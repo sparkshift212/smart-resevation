@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Live Floor Preview | Smart Reserve{% endblock %}
+
+{% block extra_css %}
+<style>
+    :root {
+        --primary: #2563EB;
+        --surface: #ffffff;
+        --background: #f8fafc;
+        --text-primary: #1e293b;
+        --text-secondary: #64748b;
+        --border-color: #e2e8f0;
+        --success: #10b981;
+    }
+
+    .canvas-container {
+        height: calc(100vh - 12rem);
+        perspective: 1000px;
+    }
+
+    .canvas-viewport {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: var(--background);
+        position: relative;
+    }
+
+    #editor-canvas {
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.1);
+        background-color: white;
+        background-size: cover;
+        background-position: center;
+        position: relative;
+        transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .table-node {
+        position: absolute;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid transparent;
+    }
+
+    .table-node:hover {
+        transform: scale(1.05);
+        z-index: 50;
+        border-color: var(--primary);
+        box-shadow: 0 10px 15px -3px rgba(37, 99, 235, 0.2);
+    }
+
+    .table-node.active {
+        border-color: var(--primary);
+        background: rgba(37, 99, 235, 0.05);
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+    }
+
+    .pack-indicator {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        width: 12px;
+        height: 12px;
+        background: var(--success);
+        border: 2px solid white;
+        border-radius: 50%;
+        box-shadow: 0 2px 4px rgba(16, 185, 129, 0.3);
+    }
+
+    /* Sidebar Slide-in */
+    #details-sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        height: 100vh;
+        width: 400px;
+        background: white;
+        box-shadow: -10px 0 30px rgba(0,0,0,0.05);
+        z-index: 1000;
+        transform: translateX(100%);
+        transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        border-left: 1px solid var(--border-color);
+    }
+
+    #details-sidebar.show {
+        transform: translateX(0);
+    }
+
+    .glass-effect {
+        background: rgba(255, 255, 255, 0.8);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="preview-app" class="min-h-screen bg-slate-50 flex flex-col overflow-hidden">
+    <!-- Header -->
+    <header class="h-20 bg-white border-b border-slate-200 px-8 flex items-center justify-between z-40 shadow-sm">
+        <div class="flex items-center gap-6">
+            <h1 class="text-xl font-bold text-slate-800 tracking-tight flex items-center gap-3">
+                <span class="material-symbols-outlined text-primary text-2xl">visibility</span>
+                Live Floor Preview
+            </h1>
+            
+            <div class="h-8 w-px bg-slate-200"></div>
+            
+            <div class="flex items-center gap-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Select Layout:</span>
+                <form id="layout-form" method="GET" action="{% url 'floor_preview' %}">
+                    <select 
+                        name="layout"
+                        onchange="this.form.submit()"
+                        class="bg-slate-50 border-none rounded-xl text-sm font-bold py-2.5 px-4 pr-10 focus:ring-2 focus:ring-primary/10 transition-all cursor-pointer appearance-none bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20viewBox%3D%220%200%2020%2020%22%3E%3Cpath%20stroke%3D%22%2364748b%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%20d%3D%22m6%208%204%204%204-4%22%2F%3E%3C%2Fsvg%3E')] bg-[length:1.25rem_1.25rem] bg-[right_0.5rem_center] bg-no-repeat"
+                    >
+                        {% for l in layouts %}
+                            <option value="{{ l.id }}" {% if selected_blueprint and selected_blueprint.id == l.id %}selected{% endif %}>{{ l.layout.name }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+            <button onclick="window.location.reload()" class="p-2.5 text-slate-500 hover:text-primary hover:bg-blue-50 rounded-xl transition-all">
+                <span class="material-symbols-outlined">refresh</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 relative overflow-hidden">
+        <div class="canvas-viewport" id="viewport">
+            {% if not selected_blueprint %}
+            <!-- Empty State -->
+            <div class="flex flex-col items-center gap-6 animate-in fade-in zoom-in duration-700">
+                <div class="w-24 h-24 rounded-3xl bg-white shadow-xl flex items-center justify-center">
+                    <span class="material-symbols-outlined text-4xl text-slate-200">dashboard_customize</span>
+                </div>
+                <div class="text-center">
+                    <h2 class="text-xl font-bold text-slate-800">No Layout Found</h2>
+                    <p class="text-slate-500 mt-2">Create a floor plan to view the live preview.</p>
+                </div>
+            </div>
+            {% else %}
+
+            <!-- Canvas Wrapper -->
+            <div 
+                id="editor-canvas" 
+                class="rounded-2xl overflow-hidden border-8 border-white"
+                style="width: 80%; max-width: 1200px; background-color: {% if selected_blueprint.layout.image %}white{% else %}#f8fafc{% endif %}; aspect-ratio: 16/9; background-image: {% if selected_blueprint.layout.image %}url('{{ selected_blueprint.layout.image }}'){% else %}none{% endif %};"
+            >
+                <!-- Table Overlay -->
+                {% for table in tables %}
+                <div 
+                    class="table-node {% if table.shape == 'round' %}rounded-full{% else %}rounded-lg{% endif %} {% if table.status == 'reserved' %}bg-red-50/90 border-red-200{% else %}bg-white/90 shadow-lg{% endif %}"
+                    style="left: {{ table.pos_x }}%; top: {{ table.pos_y }}%; width: {{ table.width }}%; height: {{ table.height }}%;"
+                    onclick="selectTable('{{ table.id }}', '{{ table.label|escapejs }}', '{{ table.seats }}', '{{ table.status|escapejs }}')"
+                    data-table-id="{{ table.id }}"
+                >
+                    <div class="flex flex-col items-center justify-center pointer-events-none">
+                        <span class="text-[10px] font-bold text-slate-400 leading-none mb-0.5">{{ table.label }}</span>
+                        <span class="text-xs font-black text-slate-800 leading-none">{{ table.seats }}P</span>
+                    </div>
+
+                    {% if table.packs.exists %}
+                    <div class="pack-indicator" title="Offers Available"></div>
+                    {% endif %}
+                </div>
+                {% empty %}
+                <!-- No Tables Found -->
+                <div class="absolute inset-0 flex items-center justify-center bg-white/50 backdrop-blur-[2px]">
+                    <div class="text-center p-8 bg-white rounded-2xl shadow-xl">
+                        <span class="material-symbols-outlined text-3xl text-slate-300 mb-2">grid_off</span>
+                        <p class="text-sm font-bold text-slate-600 uppercase tracking-widest">No Tables Configured</p>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Details Sidebar -->
+        <aside id="details-sidebar" class="flex flex-col">
+            <div class="p-8 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <span class="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-1 block">Table Details</span>
+                    <h2 id="sidebar-table-label" class="text-2xl font-black text-slate-800">Select a Table</h2>
+                </div>
+                <button onclick="closeSidebar()" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400 transition-all">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto no-scrollbar p-8 space-y-8">
+                <!-- Quick Info Cards -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Capacity</span>
+                        <div class="flex items-baseline gap-1">
+                            <span id="sidebar-table-seats" class="text-xl font-black text-slate-800">0</span>
+                            <span class="text-xs font-bold text-slate-500">Guests</span>
+                        </div>
+                    </div>
+                    <div class="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Status</span>
+                        <div class="flex items-center gap-2">
+                            <div id="sidebar-status-dot" class="w-2 h-2 rounded-full bg-slate-300"></div>
+                            <span id="sidebar-table-status" class="text-xs font-bold text-slate-800 capitalize">-</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Packs Section (To be loaded via API on select) -->
+                <div id="packs-container">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider">Available Packs</h3>
+                    </div>
+                    <div id="packs-list" class="space-y-3">
+                        <p class="text-xs font-bold text-slate-400 italic">Select a table to see offers.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer Action -->
+            <div class="p-8 border-t border-slate-100 bg-slate-50/50">
+                <button class="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold text-sm hover:bg-primary transition-all flex items-center justify-center gap-3 group shadow-xl shadow-slate-200">
+                    <span>Create Reservation</span>
+                    <span class="material-symbols-outlined text-lg group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                </button>
+            </div>
+        </aside>
+    </main>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function selectTable(id, label, seats, status) {
+        // Toggle active class on nodes
+        document.querySelectorAll('.table-node').forEach(node => node.classList.remove('active'));
+        const activeNode = document.querySelector(`[data-table-id="${id}"]`);
+        if (activeNode) activeNode.classList.add('active');
+
+        // Update sidebar
+        document.getElementById('sidebar-table-label').innerText = label;
+        document.getElementById('sidebar-table-seats').innerText = seats;
+        document.getElementById('sidebar-table-status').innerText = status || 'Available';
+        
+        const dot = document.getElementById('sidebar-status-dot');
+        dot.className = 'w-2 h-2 rounded-full ' + (status === 'reserved' ? 'bg-red-500' : 'bg-green-500');
+
+        // Show sidebar
+        document.getElementById('details-sidebar').classList.add('show');
+
+        // Load Packs for this table
+        loadPacks(id);
+    }
+
+    function closeSidebar() {
+        document.getElementById('details-sidebar').classList.remove('show');
+        document.querySelectorAll('.table-node').forEach(node => node.classList.remove('active'));
+    }
+
+    async function loadPacks(tableId) {
+        const list = document.getElementById('packs-list');
+        list.innerHTML = '<div class="animate-pulse flex space-x-4"><div class="flex-1 space-y-2 py-1"><div class="h-2 bg-slate-200 rounded"></div><div class="h-2 bg-slate-200 rounded w-5/6"></div></div></div>';
+        
+        try {
+            const res = await fetch(`/api/tables/${tableId}/`);
+            const data = await res.json();
+            
+            if (data.packs && data.packs.length > 0) {
+                list.innerHTML = data.packs.map(pack => `
+                    <div class="p-4 bg-white border border-slate-200 rounded-2xl hover:border-primary transition-all group cursor-pointer">
+                        <div class="flex justify-between items-start mb-2">
+                            <h4 class="font-bold text-slate-800 group-hover:text-primary transition-colors">${pack.name}</h4>
+                            <span class="text-xs font-black text-slate-900">$${pack.price}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 leading-relaxed line-clamp-2">${pack.description || 'Exclusive experience.'}</p>
+                    </div>
+                `).join('');
+            } else {
+                list.innerHTML = '<p class="text-xs font-bold text-slate-400">No packs for this table.</p>';
+            }
+        } catch (err) {
+            list.innerHTML = '<p class="text-xs text-red-400">Error loading packs.</p>';
+        }
+    }
+
+    // Auto-adjust aspect ratio if image exists
+    window.addEventListener('load', () => {
+        const canvas = document.getElementById('editor-canvas');
+        {% if selected_blueprint and selected_blueprint.layout.image %}
+        const img = new Image();
+        img.onload = () => {
+            canvas.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+        };
+        img.src = "{{ selected_blueprint.layout.image }}";
+        {% endif %}
+    });
+</script>
+{% endblock %}

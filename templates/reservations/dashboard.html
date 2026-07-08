@@ -1,1015 +1,311 @@
-{% extends "base.html" %}
+{% extends 'base.html' %}
+{% load static %}
 
-{% block title %}Live Engine | The Curator{% endblock %}
-
-{% block top_bar_left %}
-    <h2 class="text-xl font-extrabold tracking-tight text-slate-900 flex items-center gap-4">
-        Status: Live Engine
-        <span class="relative flex h-2 w-2">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-        </span>
-    </h2>
-{% endblock %}
+{% block title %}Insights & Statistics | Smart Reserve{% endblock %}
 
 {% block extra_css %}
 <style>
-    .table-node.dragging { opacity: 0.6; cursor: grabbing !important; z-index: 100 !important; transform: scale(1.05); }
-    .table-node.resizing { cursor: nwse-resize !important; }
-    
-    .resize-handle {
-        position: absolute; bottom: -4px; right: -4px; width: 12px; height: 12px;
-        background: #3b82f6; border: 2px solid white; border-radius: 50%;
-        cursor: nwse-resize; opacity: 0; transition: all 0.2s; z-index: 30;
+    .stat-card {
+        transition: transform 0.3s ease, border-color 0.3s ease;
     }
-    .table-node:hover .resize-handle { opacity: 1; }
-    
-    .node-delete-btn {
-        position: absolute; top: -8px; right: -8px; width: 18px; height: 18px;
-        background: #ef4444; color: white; border: 2px solid white; border-radius: 50%;
-        display: none; align-items: center; justify-content: center;
-        cursor: pointer; transition: all 0.2s; z-index: 40;
+    .stat-card:hover {
+        transform: translateY(-4px);
+        border-color: rgba(242, 92, 5, 0.4);
     }
-    .rounded-full .node-delete-btn { top: 0px; right: 0px; }
-    .table-node:hover .node-delete-btn { display: flex; }
-    .node-delete-btn:hover { background: #dc2626; scale: 1.1; }
-
-    .edit-mode .table-node { border-color: #3b82f6 !important; background: rgba(59, 130, 246, 0.1) !important; color: #1e293b !important; }
-    .edit-mode .table-node:hover { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2); }
-    
-    #table-canvas { transition: background-color 0.5s ease; }
-    .edit-mode #table-canvas { background-color: rgba(59, 130, 246, 0.02); cursor: crosshair; }
-
-    /* Card Actions */
-    .card-actions {
-        position: absolute; top: 1rem; right: 1rem;
-        display: flex; gap: 0.5rem;
-        opacity: 0; transform: translateY(-10px);
-        transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    canvas {
+        filter: drop-shadow(0 10px 15px rgba(0, 0, 0, 0.2));
     }
-    .group:hover .card-actions { opacity: 1; transform: translateY(0); }
-    .card-btn {
-        width: 32px; height: 32px; border-radius: 12px;
-        background: white; border: 1px solid rgba(0,0,0,0.05);
-        display: flex; justify-content: center;
-        color: #64748b; transition: all 0.2s;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-    }
-    .card-btn:hover { color: white; transform: scale(1.1); }
-    .btn-edit-card:hover { background: #3b82f6; border-color: #3b82f6; }
-    .btn-delete-card:hover { background: #ef4444; border-color: #ef4444; }
 </style>
 {% endblock %}
-{% block content %}
-{% csrf_token %}
-<div id="live-engine-root" class="h-[calc(100vh-4rem)] bg-slate-50 flex overflow-hidden animate-in fade-in duration-500">
-    <main class="flex-1 flex flex-col p-6 lg:p-8 relative overflow-hidden">
-        <!-- View Headers -->
-        <div id="view-header" class="flex items-center justify-between mb-8 flex-wrap gap-4">
-            <div id="layout-title-container" class="animate-in slide-in-from-left duration-700">
-                <h3 id="view-title" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Select Floor Plan</h3>
-                <h2 id="current-layout-name" class="text-xl lg:text-3xl font-black text-slate-900 hidden">Main Hall</h2>
-            </div>
-            
-            <div class="flex items-center gap-3">
-                <!-- Mode Toggle -->
-                <div id="mode-toggle-container" class="hidden flex bg-white p-1 rounded-2xl border border-slate-100 shadow-sm transition-all duration-500">
-                    <button id="btn-view-mode" class="px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 bg-slate-900 text-white shadow-lg">
-                        <span class="material-symbols-outlined text-sm">visibility</span>
-                        Live
-                    </button>
-                    <button id="btn-edit-mode" class="px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 text-slate-400 hover:text-slate-600">
-                        <span class="material-symbols-outlined text-sm">architecture</span>
-                        Edit
-                    </button>
-                </div>
 
-                <div id="edit-actions" class="hidden flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-500">
-                    <button id="btn-save-edit" class="px-5 py-2.5 bg-emerald-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-xl shadow-emerald-200 hover:scale-105 active:scale-95 transition-all">
-                        <span class="material-symbols-outlined text-sm">save</span>
-                        Save
-                    </button>
-                </div>
-
-                <button id="back-to-layouts" class="hidden flex items-center gap-2 px-5 py-2.5 bg-white border border-slate-100 rounded-2xl text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-primary hover:border-primary/20 hover:bg-blue-50/30 transition-all shadow-sm active:scale-95 animate-in fade-in duration-700">
-                    <span class="material-symbols-outlined text-sm">arrow_back</span>
-                    Switch
-                </button>
-            </div>
-        </div>
-
-        <!-- 1. Layout Selection View -->
-        <div id="layout-selection-view" class="flex-1 overflow-y-auto no-scrollbar pb-12 animate-in fade-in zoom-in-95 duration-500">
-            <div id="layouts-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
-                <!-- Skeleton Loading -->
-                <div class="layout-skeleton bg-white rounded-[3rem] p-6 border border-slate-100 animate-pulse">
-                    <div class="aspect-[4/3] bg-slate-50 rounded-[2.2rem] mb-6"></div>
-                    <div class="h-4 bg-slate-50 rounded-full w-2/3 mb-3"></div>
-                    <div class="h-3 bg-slate-50 rounded-full w-1/3"></div>
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. Floor Plan View -->
-        <div id="floor-plan-view" class="hidden flex-1 flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-700 relative">
-            <!-- Edit Mode Tools (Floating Sidebar) -->
-            <div id="edit-tools" class="hidden absolute left-6 top-24 bottom-6 w-16 bg-white/80 backdrop-blur-md rounded-full shadow-2xl border border-white p-3 flex flex-col items-center gap-4 z-40 animate-in slide-in-from-left duration-500">
-                <button id="btn-add-table-round" class="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-primary hover:text-white transition-all shadow-sm" title="Add Round Table">
-                    <span class="material-symbols-outlined">add_circle</span>
-                </button>
-                <button id="btn-add-table-rect" class="w-10 h-10 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-primary hover:text-white transition-all shadow-sm" title="Add Square Table">
-                    <span class="material-symbols-outlined">add_box</span>
-                </button>
-                <button id="btn-auto-arrange" class="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center hover:bg-amber-500 hover:text-white transition-all shadow-sm" title="Auto-Arrange Grid">
-                    <span class="material-symbols-outlined">auto_fix_high</span>
-                </button>
-                <div class="flex-1"></div>
-                <button id="btn-delete-active" class="hidden w-10 h-10 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-all shadow-sm" title="Delete Selection">
-                    <span class="material-symbols-outlined">delete</span>
-                </button>
-            </div>
-            <!-- Stats Dynamic Bar -->
-            <div id="stats-bar" class="flex flex-wrap gap-3 mb-6">
-                <!-- Filled by JS -->
-            </div>
-
-            <div class="flex-1 bg-white rounded-[2rem] lg:rounded-[3.5rem] shadow-2xl relative overflow-hidden border border-slate-100 group min-h-[400px]">
-                <!-- Grid background -->
-                <div class="absolute inset-0 opacity-[0.03] pointer-events-none" style="background-image: radial-gradient(#000 1.2px, transparent 1.2px); background-size: 32px 32px"></div>
-                
-                <!-- Floor Plan Image Background -->
-                <div id="layout-image-container" class="absolute inset-0 flex items-center justify-center opacity-40">
-                    <img id="active-layout-image" src="" class="max-w-full max-h-full object-contain pointer-events-none">
-                </div>
-
-                <div id="canvas-loader" class="absolute inset-0 flex items-center justify-center bg-white/80 backdrop-blur-sm z-50 hidden transition-opacity duration-500">
-                    <div class="text-center">
-                        <div class="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin mx-auto mb-4"></div>
-                        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Loading Floor...</p>
-                    </div>
-                </div>
-
-                <div id="table-canvas" class="absolute inset-0 overflow-auto no-scrollbar touch-pan-x touch-pan-y">
-                    <!-- Table nodes injected here -->
-                </div>
-            </div>
-        </div>
-    </main>
-
-    <!-- Side Diagnostic Panel -->
-    <aside id="side-panel" class="w-full sm:w-96 bg-white border-l border-slate-100 p-6 lg:p-8 flex flex-col shadow-[-20px_0_40px_-20px_rgba(0,0,0,0.04)] transition-transform duration-500 ease-out overflow-y-auto no-scrollbar fixed right-0 top-0 lg:top-16 bottom-0 z-[60]">
-        <div id="side-panel-content">
-            <!-- Filled by JS -->
-        </div>
-    </aside>
-</div>
-
-<!-- Backdrop for Panel -->
-<div id="panel-backdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden z-[55] transition-opacity duration-500 opacity-0"></div>
-
-<!-- Rename Layout Modal -->
-<div id="rename-modal" class="fixed inset-0 flex items-center justify-center hidden z-[100] animate-in fade-in duration-300">
-    <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-md"></div>
-    <div class="bg-white w-full max-w-md rounded-[2.5rem] p-8 lg:p-10 shadow-2xl relative z-10 border border-white/20 transform animate-in zoom-in-95 slide-in-from-bottom-4 duration-500">
-        <div class="flex justify-between items-center mb-8">
-            <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rename Floor Plan</h3>
-            <button onclick="closeRenameModal()" class="w-8 h-8 rounded-full hover:bg-slate-50 flex items-center justify-center text-slate-300">
-                <span class="material-symbols-outlined text-lg">close</span>
-            </button>
-        </div>
-        
-        <div class="space-y-6">
-            <div class="space-y-2">
-                <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">New Layout Name</label>
-                <input type="text" id="new-layout-name-input" class="w-full bg-slate-50 border-none rounded-2xl p-4 text-sm font-bold focus:ring-2 focus:ring-primary/20 transition-all" placeholder="e.g. VIP Lounge">
-            </div>
-            
-            <button id="btn-confirm-rename" class="w-full py-4 bg-primary text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all">
-                Update Name
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- Delete Confirmation Modal -->
-<div id="delete-modal" class="fixed inset-0 flex items-center justify-center hidden z-[100] animate-in fade-in duration-300">
-    <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-md"></div>
-    <div class="bg-white w-full max-w-sm rounded-[2.5rem] p-8 lg:p-10 shadow-2xl relative z-10 border border-white/20 transform animate-in zoom-in-95 slide-in-from-bottom-4 duration-500">
-        <div class="text-center mb-8">
-            <div class="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
-                <span class="material-symbols-outlined text-3xl">delete_forever</span>
-            </div>
-            <h3 class="text-lg font-black text-slate-900 mb-2">Delete Floor Plan?</h3>
-            <p class="text-[11px] font-bold text-slate-400 leading-relaxed uppercase tracking-tighter">This will permanently remove the layout and all associated table data. This action is irreversible.</p>
-        </div>
-        
-        <div class="flex flex-col gap-3">
-            <button id="btn-confirm-delete" class="w-full py-4 bg-red-500 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-red-200 hover:scale-[1.02] active:scale-95 transition-all">
-                Yes, Delete Permanently
-            </button>
-            <button onclick="closeDeleteModal()" class="w-full py-4 bg-slate-50 text-slate-400 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-100 transition-all">
-                Cancel
-            </button>
-        </div>
-    </div>
+{% block top_bar_left %}
+<div class="flex flex-col">
+    <h2 class="text-xl font-bold text-white flex items-center gap-2">
+        <span class="material-symbols-outlined text-primary">analytics</span>
+        Insights & Statistics
+    </h2>
+    <p class="text-xs text-text-secondary">Track your restaurant performance and table popularity</p>
 </div>
 {% endblock %}
 
-{% block extra_js %}
+{% block content %}
+<div class="p-6 lg:p-10 space-y-8 max-w-[1600px] mx-auto">
+    
+    <!-- Top Stats Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <!-- Total Reservations Today -->
+        <div class="glass-card p-6 rounded-3xl border border-white/5 stat-card">
+            <div class="flex justify-between items-start mb-4">
+                <div class="p-3 rounded-2xl bg-primary/10 text-primary">
+                    <span class="material-symbols-outlined">calendar_today</span>
+                </div>
+                <span class="text-[10px] font-bold text-emerald-400 bg-emerald-400/10 px-2 py-1 rounded-lg uppercase tracking-wider">Live</span>
+            </div>
+            <h3 class="text-text-secondary text-sm font-semibold">Today's Bookings</h3>
+            <div class="flex items-baseline gap-2 mt-1">
+                <p class="text-3xl font-extrabold text-white" id="stat-today-bookings">0</p>
+                <span class="text-xs text-emerald-400 font-bold">+12%</span>
+            </div>
+        </div>
+
+        <!-- Total Covers Today -->
+        <div class="glass-card p-6 rounded-3xl border border-white/5 stat-card">
+            <div class="flex justify-between items-start mb-4">
+                <div class="p-3 rounded-2xl bg-blue-500/10 text-blue-500">
+                    <span class="material-symbols-outlined">group</span>
+                </div>
+                <span class="text-[10px] font-bold text-text-secondary bg-white/5 px-2 py-1 rounded-lg uppercase tracking-wider">Daily</span>
+            </div>
+            <h3 class="text-text-secondary text-sm font-semibold">Today's Covers</h3>
+            <div class="flex items-baseline gap-2 mt-1">
+                <p class="text-3xl font-extrabold text-white" id="stat-today-covers">0</p>
+                <span class="text-xs text-blue-400 font-bold">Guests</span>
+            </div>
+        </div>
+
+        <!-- System Health (Webhooks) -->
+        <div class="glass-card p-6 rounded-3xl border border-white/5 stat-card">
+            <div class="flex justify-between items-start mb-4">
+                <div class="p-3 rounded-2xl bg-emerald-500/10 text-emerald-500">
+                    <span class="material-symbols-outlined">check_circle</span>
+                </div>
+                <span class="text-[10px] font-bold text-emerald-400 bg-emerald-400/10 px-2 py-1 rounded-lg uppercase tracking-wider">Stable</span>
+            </div>
+            <h3 class="text-text-secondary text-sm font-semibold">System Health</h3>
+            <div class="flex items-baseline gap-2 mt-1">
+                <p class="text-3xl font-extrabold text-white" id="stat-health">100%</p>
+                <span class="text-xs text-text-secondary font-bold">Success Rate</span>
+            </div>
+        </div>
+
+        <!-- Monthly Growth -->
+        <div class="glass-card p-6 rounded-3xl border border-white/5 stat-card">
+            <div class="flex justify-between items-start mb-4">
+                <div class="p-3 rounded-2xl bg-purple-500/10 text-purple-500">
+                    <span class="material-symbols-outlined">trending_up</span>
+                </div>
+                <span class="text-[10px] font-bold text-purple-400 bg-purple-400/10 px-2 py-1 rounded-lg uppercase tracking-wider">Monthly</span>
+            </div>
+            <h3 class="text-text-secondary text-sm font-semibold">Total Monthly</h3>
+            <div class="flex items-baseline gap-2 mt-1">
+                <p class="text-3xl font-extrabold text-white" id="stat-monthly-bookings">0</p>
+                <span class="text-xs text-purple-400 font-bold">Bookings</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row 1 -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <!-- Popular Tables -->
+        <div class="glass-card p-8 rounded-3xl border border-white/5 h-[450px] flex flex-col">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-lg font-bold text-white">Popular Tables</h3>
+                    <p class="text-xs text-text-secondary">Which tables are reserved the most</p>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5">
+                    <span class="material-symbols-outlined text-text-secondary">bar_chart</span>
+                </div>
+            </div>
+            <div class="flex-1 relative">
+                <canvas id="tablePopularityChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Peak Hours -->
+        <div class="glass-card p-8 rounded-3xl border border-white/5 h-[450px] flex flex-col">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-lg font-bold text-white">Peak Reservation Hours</h3>
+                    <p class="text-xs text-text-secondary">Busiest times of the day</p>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5">
+                    <span class="material-symbols-outlined text-text-secondary">schedule</span>
+                </div>
+            </div>
+            <div class="flex-1 relative">
+                <canvas id="peakHoursChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row 2: Table Revenue -->
+    <div class="grid grid-cols-1 gap-8">
+        <div class="glass-card p-8 rounded-3xl border border-white/5 flex flex-col overflow-hidden max-w-5xl">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-lg font-bold text-white">Revenue by Table</h3>
+                    <p class="text-xs text-text-secondary">Top tables generating the most revenue</p>
+                </div>
+                <div class="p-2 rounded-xl bg-emerald-500/10">
+                    <span class="material-symbols-outlined text-emerald-500">payments</span>
+                </div>
+            </div>
+            <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left">
+                    <thead class="bg-white/[0.02] border-y border-white/5">
+                        <tr>
+                            <th class="px-6 py-3 text-[10px] font-bold text-text-secondary uppercase tracking-widest">Table</th>
+                            <th class="px-6 py-3 text-[10px] font-bold text-text-secondary uppercase tracking-widest text-right">Revenue (DH)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-revenue-list">
+                        <!-- Rows populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
 <script>
-    // System State
-    let state = {
-        view: 'selection', // 'selection' or 'floorplan'
-        mode: 'view',      // 'view' or 'edit'
-        layouts: [],
-        tables: [],
-        reservations: [],
-        stats: null,
-        selectedLayout: null,
-        selectedTableId: null,
-        
-        // Edit State
-        isDragging: false,
-        isResizing: false,
-        dragTarget: null,
-        startX: 0, startY: 0,
-        startW: 0, startH: 0
-    };
-
-    // CSRF Helper
-    const getCookie = (name) => {
-        let cookieValue = null;
-        if (document.cookie && document.cookie !== '') {
-            const cookies = document.cookie.split(';');
-            for (let i = 0; i < cookies.length; i++) {
-                const cookie = cookies[i].trim();
-                if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                    break;
-                }
-            }
-        }
-        return cookieValue;
-    };
-
-    // ── Layout Fetching ──
-    const syncLayouts = async () => {
-        try {
-            const res = await fetch('/api/layouts/');
-            const data = await res.json();
-            state.layouts = data.results || data;
-            
-            // If we're already locked into a layout, don't re-render the grid
-            if (state.view === 'selection') {
-                renderLayouts();
-            }
-        } catch (err) {
-            console.error("Layout Fetch Failure:", err);
-        }
-    };
-
-    const renderLayouts = () => {
-        const grid = document.getElementById('layouts-grid');
-        grid.innerHTML = '';
-
-        if (state.layouts.length === 0) {
-            grid.innerHTML = '<p class="col-span-full text-center py-12 text-slate-400 font-bold">No layouts found. Create one in AI Blueprint.</p>';
-            return;
-        }
-
-        state.layouts.forEach(layout => {
-            const card = document.createElement('div');
-            card.className = `group bg-white rounded-[2.5rem] p-5 border-2 transition-all duration-500 cursor-pointer hover:shadow-2xl hover:scale-[1.02] active:scale-95 flex flex-col
-                ${layout.is_active ? 'border-primary/20 bg-blue-50/10' : 'border-slate-50'}`;
-            
-            card.innerHTML = `
-                <div class="aspect-[4/3] rounded-[1.8rem] overflow-hidden bg-slate-100 mb-5 relative">
-                    <img src="${layout.image}" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" alt="${layout.name}">
-                    ${layout.is_active ? `
-                        <div class="absolute top-4 left-4 flex items-center gap-2 bg-emerald-500 text-white px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest shadow-lg">
-                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                            Active Now
-                        </div>
-                    ` : ''}
-
-                    <!-- Management Actions -->
-                    <div class="card-actions">
-                        <button class="card-btn btn-edit-card" title="Rename Layout" onclick="event.stopPropagation(); renameLayout(${layout.id}, '${layout.name}')">
-                            <span class="material-symbols-outlined text-sm">edit</span>
-                        </button>
-                        <button class="card-btn btn-delete-card" title="Delete Layout" onclick="event.stopPropagation(); deleteLayout(${layout.id})">
-                            <span class="material-symbols-outlined text-sm">delete</span>
-                        </button>
-                    </div>
-                </div>
-                <div class="px-2">
-                    <h4 class="text-sm font-black text-slate-900 mb-1 truncate">${layout.name}</h4>
-                    <div class="flex items-center justify-between">
-                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">${layout.table_count} Tables</p>
-                        <span class="material-symbols-outlined text-primary opacity-0 -translate-x-2 transition-all group-hover:opacity-100 group-hover:translate-x-0">arrow_forward</span>
-                    </div>
-                </div>
-            `;
-
-            card.onclick = () => selectLayout(layout);
-            grid.appendChild(card);
-        });
-    };
-
-    const renameLayout = (id, currentName) => {
-        state.selectedLayoutId = id;
-        const modal = document.getElementById('rename-modal');
-        const input = document.getElementById('new-layout-name-input');
-        input.value = currentName;
-        
-        modal.classList.remove('hidden');
-        input.focus();
-        
-        document.getElementById('btn-confirm-rename').onclick = async () => {
-            const newName = input.value.trim();
-            if (!newName || newName === currentName) {
-                closeRenameModal();
-                return;
-            }
-
-            const btn = document.getElementById('btn-confirm-rename');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="animate-spin material-symbols-outlined text-sm">progress_activity</span>';
-
-            try {
-                const res = await fetch(`/api/layouts/${id}/`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                    body: JSON.stringify({ name: newName })
-                });
-
-                if (res.ok) {
-                    const updated = await res.json();
-                    state.layouts = state.layouts.map(l => l.id === id ? updated : l);
-                    renderLayouts();
-                    closeRenameModal();
-                }
-            } catch (err) { console.error("Rename failed:", err); }
-            finally {
-                btn.disabled = false;
-                btn.textContent = 'Update Name';
-            }
-        };
-    };
-
-    const closeRenameModal = () => {
-        document.getElementById('rename-modal').classList.add('hidden');
-        state.selectedLayoutId = null;
-    };
-
-    const deleteLayout = (id) => {
-        state.selectedLayoutId = id;
-        const modal = document.getElementById('delete-modal');
-        modal.classList.remove('hidden');
-
-        document.getElementById('btn-confirm-delete').onclick = async () => {
-            const btn = document.getElementById('btn-confirm-delete');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="animate-spin material-symbols-outlined text-sm">progress_activity</span>';
-
-            try {
-                const res = await fetch(`/api/layouts/${id}/`, {
-                    method: 'DELETE',
-                    headers: { 'X-CSRFToken': getCookie('csrftoken') }
-                });
-
-                if (res.ok) {
-                    state.layouts = state.layouts.filter(l => l.id !== id);
-                    renderLayouts();
-                    closeDeleteModal();
-                } else {
-                    alert("Could not delete layout. It might be active or have active reservations.");
-                    closeDeleteModal();
-                }
-            } catch (err) { console.error("Delete failed:", err); }
-            finally {
-                btn.disabled = false;
-                btn.textContent = 'Yes, Delete Permanently';
-            }
-        };
-    };
-
-    const closeDeleteModal = () => {
-        document.getElementById('delete-modal').classList.add('hidden');
-        state.selectedLayoutId = null;
-    };
-
-    const selectLayout = (layout) => {
-        state.selectedLayout = layout;
-        state.view = 'floorplan';
-        state.mode = 'view';
-        
-        // UI Updates
-        document.getElementById('layout-selection-view').classList.add('hidden');
-        document.getElementById('floor-plan-view').classList.remove('hidden');
-        document.getElementById('view-title').classList.add('hidden');
-        document.getElementById('current-layout-name').classList.remove('hidden');
-        document.getElementById('current-layout-name').textContent = layout.name;
-        document.getElementById('back-to-layouts').classList.remove('hidden');
-        document.getElementById('mode-toggle-container').classList.remove('hidden');
-        document.getElementById('active-layout-image').src = layout.image;
-        
-        syncData();
-    };
-
-    const backToLayouts = () => {
-        state.view = 'selection';
-        state.selectedLayout = null;
-        state.mode = 'view';
-        
-        document.getElementById('layout-selection-view').classList.remove('hidden');
-        document.getElementById('floor-plan-view').classList.add('hidden');
-        document.getElementById('view-title').classList.remove('hidden');
-        document.getElementById('current-layout-name').classList.add('hidden');
-        document.getElementById('back-to-layouts').classList.add('hidden');
-        document.getElementById('mode-toggle-container').classList.add('hidden');
-        document.getElementById('edit-tools').classList.add('hidden');
-        document.getElementById('edit-actions').classList.add('hidden');
-        
-        togglePanel(false);
-        renderLayouts();
-    };
-
-    // ── Data Sync (Tables & Stats) ──
-    const syncData = async () => {
-        if (!state.selectedLayout) return;
-
-        const loader = document.getElementById('canvas-loader');
-        loader.classList.remove('hidden');
-        loader.classList.add('opacity-100');
-
-        try {
-            const today = new Date().toISOString().split('T')[0];
-            const [tRes, rRes, sRes] = await Promise.all([
-                fetch(`/api/tables/?layout=${layoutId}`),
-                fetch(`/api/reservations/?date=${today}`),
-                fetch('/api/dashboard-stats/')
-            ]);
-            
-            const tData = await tRes.json();
-            const rData = await rRes.json();
-            const sData = await sRes.json();
-
-            state.tables = tData.results || tData;
-            state.reservations = rData.reservations || [];
-            state.stats = sData;
-
-            renderAll();
-        } catch (err) {
-            console.error("Sync Failure:", err);
-        } finally {
-            loader.classList.add('opacity-0');
-            setTimeout(() => loader.classList.add('hidden'), 500);
-        }
-    };
-
-    // ── Rendering Engine ──
-    const renderAll = () => {
-        if (state.view === 'selection') {
-            renderLayouts();
-        } else {
-            renderStats();
-            renderCanvas();
-            renderSidePanel(); // Always render panel content
-        }
-    };
-
-    const renderStats = () => {
-        const bar = document.getElementById('stats-bar');
-        if (!state.stats) return;
-
-        bar.innerHTML = `
-            <div class="bg-white rounded-2xl px-4 lg:px-6 py-2.5 lg:py-3 shadow-sm border border-slate-100 flex items-center gap-3">
-                <div class="w-2.5 h-2.5 rounded-full bg-emerald-500"></div>
-                <span class="text-[10px] lg:text-xs font-black text-slate-900">${state.stats.available_tables} Available</span>
-            </div>
-            <div class="bg-white rounded-2xl px-4 lg:px-6 py-2.5 lg:py-3 shadow-sm border border-slate-100 flex items-center gap-3">
-                <div class="w-2.5 h-2.5 rounded-full bg-primary"></div>
-                <span class="text-[10px] lg:text-xs font-black text-slate-900">${state.stats.occupied_tables} Booked</span>
-            </div>
-            <div class="bg-white rounded-2xl px-4 lg:px-6 py-2.5 lg:py-3 shadow-sm border border-slate-100 flex items-center gap-3">
-                <div class="w-2.5 h-2.5 rounded-full bg-red-500"></div>
-                <span class="text-[10px] lg:text-xs font-black text-slate-900">${state.stats.covers_today} Covers</span>
-            </div>
-            <div class="ml-auto bg-white rounded-2xl px-4 lg:px-6 py-2.5 lg:py-3 shadow-sm border border-slate-100">
-                <span class="text-[10px] lg:text-xs font-black text-primary transition-all duration-1000">${state.stats.occupancy_pct}% Occupancy</span>
-            </div>
-            <button onclick="state.selectedTableId = null; renderAll();" class="bg-slate-900 text-white rounded-2xl px-4 lg:px-6 py-2.5 lg:py-3 shadow-lg flex items-center gap-3 hover:scale-105 transition-all">
-                <span class="material-symbols-outlined text-sm">notifications</span>
-                <span class="text-[10px] lg:text-xs font-black uppercase tracking-widest">Arrivals</span>
-            </button>
-        `;
-        bar.classList.remove('opacity-0', 'translate-y-2');
-    };
-
-    const renderCanvas = () => {
-        const canvas = document.getElementById('table-canvas');
-        canvas.innerHTML = '';
-        
-        if (state.mode === 'edit') {
-            canvas.classList.add('edit-mode');
-        } else {
-            canvas.classList.remove('edit-mode');
-        }
-
-        state.tables.forEach(table => {
-            const res = state.reservations.find(r => r.table && r.table.id === table.id && ['confirmed', 'pending', 'seated'].includes(r.status));
-            
-            const node = document.createElement('div');
-            node.className = `absolute flex items-center justify-center transition-all border-4 group/table
-                ${table.shape === 'round' ? 'rounded-full' : 'rounded-[1.2rem] lg:rounded-[1.5rem]'}
-                ${state.selectedTableId === table.id ? 'ring-4 ring-offset-4 ring-primary z-30 scale-105 shadow-primary/20' : 'z-10'}
-                ${state.mode === 'view' ? getStatusColors(table, res) + ' cursor-pointer shadow-xl hover:scale-105 active:scale-95' : 'bg-white border-primary/40 text-slate-800 cursor-move shadow-md'}
-                ${state.mode === 'edit' ? 'table-node' : ''}
-            `;
-            
-            node.style.left = `${table.pos_x}%`;
-            node.style.top = `${table.pos_y}%`;
-            node.style.width = `${table.width}%`;
-            node.style.height = `${table.height}%`;
-            node.style.minWidth = '40px';
-            node.style.minHeight = '40px';
-
-            node.innerHTML = `
-                <div class="text-center p-1 pointer-events-none select-none">
-                    <span class="block text-[7px] lg:text-[8px] font-black uppercase opacity-80 tracking-widest">${table.label}</span>
-                    ${state.mode === 'view' ? `
-                        <span class="block text-[6px] lg:text-[7px] font-bold opacity-60 mt-0.5 truncate max-w-[40px] lg:max-w-[50px] mx-auto">
-                            ${res ? (res.status === 'seated' ? 'In Use' : res.client.first_name) : (table.seats + ' Seats')}
-                        </span>
-                    ` : ''}
-                </div>
-                ${state.mode === 'edit' ? `
-                    <div class="node-delete-btn" onclick="event.stopPropagation(); deleteTable(${table.id})">
-                        <span class="material-symbols-outlined text-[10px]">close</span>
-                    </div>
-                    <div class="resize-handle" onmousedown="event.stopPropagation(); startResize(event, ${table.id})"></div>
-                ` : ''}
-            `;
-
-            if (state.mode === 'view') {
-                node.onclick = () => {
-                    state.selectedTableId = table.id;
-                    renderAll();
-                    togglePanel(true);
-                };
-            } else {
-                node.onmousedown = (e) => startDrag(e, table.id);
-            }
-
-            node.title = `${table.label} (${table.seats} Seats) - ${res ? 'Reserved' : 'Available'}`;
-            canvas.appendChild(node);
-        });
-    };
-
-    // ── Edit Mode Logic ──
-    const toggleMode = (mode) => {
-        state.mode = mode;
-        state.selectedTableId = null;
-        
-        const isEdit = mode === 'edit';
-        document.getElementById('btn-view-mode').className = isEdit ? 'px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 text-slate-400 hover:text-slate-600' : 'px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 bg-slate-900 text-white shadow-lg';
-        document.getElementById('btn-edit-mode').className = isEdit ? 'px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 bg-primary text-white shadow-lg' : 'px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 text-slate-400 hover:text-slate-600';
-        
-        document.getElementById('edit-tools').classList.toggle('hidden', !isEdit);
-        document.getElementById('edit-actions').classList.toggle('hidden', !isEdit);
-        document.getElementById('stats-bar').classList.toggle('hidden', isEdit);
-        
-        togglePanel(false);
-        renderCanvas();
-    };
-
-    const startDrag = (e, tableId) => {
-        state.isDragging = true;
-        state.dragTarget = state.tables.find(t => t.id === tableId);
-        
-        const canvas = document.getElementById('table-canvas').getBoundingClientRect();
-        state.startX = ((e.clientX - canvas.left) / canvas.width * 100) - state.dragTarget.pos_x;
-        state.startY = ((e.clientY - canvas.top) / canvas.height * 100) - state.dragTarget.pos_y;
-        
-        window.onmousemove = doAction;
-        window.onmouseup = stopAction;
-    };
-
-    const startResize = (e, tableId) => {
-        state.isResizing = true;
-        state.dragTarget = state.tables.find(t => t.id === tableId);
-        state.startX = e.clientX;
-        state.startY = e.clientY;
-        state.startW = state.dragTarget.width;
-        state.startH = state.dragTarget.height;
-        
-        window.onmousemove = doAction;
-        window.onmouseup = stopAction;
-    };
-
-    const doAction = (e) => {
-        if (!state.dragTarget) return;
-        const canvas = document.getElementById('table-canvas').getBoundingClientRect();
-
-        if (state.isDragging) {
-            let x = ((e.clientX - canvas.left) / canvas.width * 100) - state.startX;
-            let y = ((e.clientY - canvas.top) / canvas.height * 100) - state.startY;
-            state.dragTarget.pos_x = Math.max(0, Math.min(x, 100 - state.dragTarget.width));
-            state.dragTarget.pos_y = Math.max(0, Math.min(y, 100 - state.dragTarget.height));
-        } else if (state.isResizing) {
-            let dw = ((e.clientX - state.startX) / canvas.width) * 100;
-            let dh = ((e.clientY - state.startY) / canvas.height) * 100;
-            state.dragTarget.width = Math.max(5, state.startW + dw);
-            state.dragTarget.height = Math.max(5, state.startH + dh);
-        }
-        renderCanvas();
-    };
-
-    const stopAction = () => {
-        state.isDragging = false;
-        state.isResizing = false;
-        state.dragTarget = null;
-        window.onmousemove = null; window.onmouseup = null;
-    };
-
-    const saveChanges = async () => {
-        const btn = document.getElementById('btn-save-edit');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="animate-spin material-symbols-outlined text-sm">progress_activity</span>';
-
-        const payload = state.tables.map(t => ({
-            id: t.id,
-            pos_x: parseFloat(t.pos_x.toFixed(2)),
-            pos_y: parseFloat(t.pos_y.toFixed(2)),
-            width: parseFloat(t.width.toFixed(2)),
-            height: parseFloat(t.height.toFixed(2))
-        }));
-
-        try {
-            await fetch('/api/tables/bulk_position/', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                body: JSON.stringify(payload)
-            });
-            btn.innerHTML = '<span class="material-symbols-outlined text-sm">check_circle</span> Saved';
-            setTimeout(() => {
-                btn.disabled = false;
-                btn.innerHTML = '<span class="material-symbols-outlined text-sm">save</span> Save';
-            }, 2000);
-        } catch (err) {
-            console.error("Save failed:", err);
-            btn.disabled = false;
-            btn.textContent = 'Retry';
-        }
-    };
-
-    const deleteTable = async (id) => {
-        if (!confirm("Remove this table permanently?")) return;
-        try {
-            await fetch(`/api/tables/${id}/`, {
-                method: 'DELETE',
-                headers: { 'X-CSRFToken': getCookie('csrftoken') }
-            });
-            state.tables = state.tables.filter(t => t.id !== id);
-            renderCanvas();
-        } catch (err) { console.error("Delete failed:", err); }
-    };
-
-    const addTable = async (shape) => {
-        const label = prompt("Table Label (e.g. T-10):");
-        if (!label) return;
-        
-        try {
-            const res = await fetch('/api/tables/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                body: JSON.stringify({
-                    layout: state.selectedLayout.id,
-                    label: label,
-                    seats: 4,
-                    shape: shape,
-                    pos_x: 45, pos_y: 45, width: 8, height: 8
-                })
-            });
-            const table = await res.json();
-            state.tables.push(table);
-            renderCanvas();
-        } catch (err) { console.error("Add failed:", err); }
-    };
-
-    const autoArrange = () => {
-        if (state.tables.length === 0) return;
-        if (!confirm("Automatically organize all tables into a clean grid? (Unsaved changes will be updated locally)")) return;
-
-        // 1. Sort tables naturally (T1, T2, T10...)
-        const sorted = [...state.tables].sort((a, b) => 
-            a.label.localeCompare(b.label, undefined, {numeric: true, sensitivity: 'base'})
-        );
-
-        // 2. Logic: Arrange in a reactive grid
-        const cols = Math.ceil(Math.sqrt(sorted.length * 1.5)); // Calculate columns based on count
-        const spacingX = 15; // % of canvas width
-        const spacingY = 15; // % of canvas height
-        const startX = 5;
-        const startY = 10;
-
-        sorted.forEach((table, index) => {
-            const r = Math.floor(index / cols);
-            const c = index % cols;
-
-            table.pos_x = Math.min(90, startX + (c * spacingX));
-            table.pos_y = Math.min(85, startY + (r * spacingY));
-        });
-
-        state.tables = sorted;
-        renderCanvas();
-    };
-
-    const getStatusColors = (table, res) => {
-        if (table.status === 'inactive') return 'bg-slate-100 border-slate-200 text-slate-400 opacity-60 grayscale cursor-not-allowed';
-        if (!res) return 'bg-emerald-50 border-emerald-100 text-emerald-700 hover:bg-emerald-100';
-        if (res.status === 'seated') return 'bg-rose-500 border-rose-300 text-white shadow-lg shadow-rose-500/20';
-        if (res.status === 'confirmed') return 'bg-primary border-blue-400 text-white shadow-lg shadow-primary/20';
-        return 'bg-amber-400 border-amber-300 text-white';
-    };
-
-    const togglePanel = (show) => {
-        const panel = document.getElementById('side-panel');
-        const backdrop = document.getElementById('panel-backdrop');
-        if (show) {
-            panel.classList.remove('translate-x-full');
-            if (window.innerWidth < 1024) {
-                backdrop.classList.remove('hidden');
-                setTimeout(() => backdrop.classList.add('opacity-100'), 10);
-                document.body.classList.add('overflow-hidden');
-            }
-        } else {
-            // In desktop, we might not want to hide it completely if it shows arrivals
-            if (window.innerWidth < 1024) {
-                panel.classList.add('translate-x-full');
-                backdrop.classList.remove('opacity-100');
-                setTimeout(() => backdrop.classList.add('hidden'), 500);
-                document.body.classList.remove('overflow-hidden');
-            }
-            state.selectedTableId = null;
-            renderAll();
-        }
-    };
-
-    const renderSidePanel = () => {
-        const panel = document.getElementById('side-panel');
-        const table = state.tables.find(t => t.id === state.selectedTableId);
-
-        if (table) {
-            const res = state.reservations.find(r => r.table && r.table.id === table.id && ['confirmed', 'pending', 'seated'].includes(r.status));
-
-            panel.innerHTML = `
-                <div class="flex justify-between items-center mb-8 lg:mb-10">
-                    <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                        ${res ? 'Booking Details' : 'New Reservation'}
-                    </h3>
-                    <button onclick="togglePanel(false)" class="w-8 h-8 rounded-full hover:bg-slate-50 flex items-center justify-center text-slate-300">
-                        <span class="material-symbols-outlined text-lg">close</span>
-                    </button>
-                </div>
-
-                <!-- Table Identity Card -->
-                <div class="bg-slate-50 p-6 rounded-[2rem] border border-slate-100 mb-8 shadow-inner">
-                    <div class="flex justify-between items-center mb-6">
-                        <div>
-                            <span class="text-xl lg:text-2xl font-black text-slate-900">${table.label}</span>
-                            <p class="text-[9px] font-bold text-slate-400 uppercase mt-1 tracking-tight">${table.shape} • ${table.seats} Seats</p>
-                        </div>
-                        <span class="text-[8px] font-black uppercase px-3 py-1.5 rounded-full ${res ? 'bg-primary text-white' : 'bg-emerald-100 text-emerald-700'}">
-                            ${res ? res.status_display : 'Available'}
-                        </span>
-                    </div>
-                </div>
-
-                ${res ? `
-                    <div class="flex-1 space-y-6">
-                        <div class="bg-primary text-white p-6 rounded-[2rem] shadow-xl shadow-primary/20">
-                            <p class="text-[8px] font-black uppercase tracking-widest mb-4 opacity-70">Client Information</p>
-                            <h4 class="text-base lg:text-lg font-black mb-1">${res.client.full_name}</h4>
-                            <p class="text-[10px] font-bold opacity-80 mb-6">${res.client.email}</p>
-                            
-                            <div class="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
-                                <div>
-                                    <p class="text-[8px] font-black uppercase opacity-60 mb-1">Time</p>
-                                    <p class="text-xs font-black">${res.start_time.slice(0,5)}</p>
-                                </div>
-                                <div>
-                                    <p class="text-[8px] font-black uppercase opacity-60 mb-1">Party</p>
-                                    <p class="text-xs font-black">${res.party_size} Guests</p>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="space-y-3 pt-6">
-                            ${res.status === 'confirmed' ? `
-                                <button onclick="changeStatus(${res.id}, 'seated')" class="w-full py-4 bg-emerald-500 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-lg hover:scale-[1.02] active:scale-95 transition-all">Mark as Seated</button>
-                            ` : ''}
-                            ${res.status === 'seated' ? `
-                                <button onclick="changeStatus(${res.id}, 'completed')" class="w-full py-4 bg-slate-900 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl hover:scale-[1.02] active:scale-95 transition-all">Complete & Release</button>
-                            ` : ''}
-                        </div>
-                    </div>
-                ` : `
-                    <form id="booking-form" class="flex-1 space-y-6">
-                        <div class="space-y-4">
-                            <div class="grid grid-cols-2 gap-4">
-                                <div class="space-y-1.5">
-                                    <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">First Name</label>
-                                    <input type="text" name="first_name" required class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-bold focus:ring-2 focus:ring-primary/20">
-                                </div>
-                                <div class="space-y-1.5">
-                                    <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Last Name</label>
-                                    <input type="text" name="last_name" required class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-bold focus:ring-2 focus:ring-primary/20">
-                                </div>
-                            </div>
-                            <div class="space-y-1.5">
-                                <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Email</label>
-                                <input type="email" name="email" required class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-bold focus:ring-2 focus:ring-primary/20">
-                            </div>
-                            <div class="grid grid-cols-2 gap-4">
-                                <div class="space-y-1.5">
-                                    <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Start Time</label>
-                                    <input type="time" name="start_time" value="${new Date().toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'})}" required class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-bold focus:ring-2 focus:ring-primary/20">
-                                </div>
-                                <div class="space-y-1.5">
-                                    <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Guests</label>
-                                    <input type="number" name="party_size" value="2" min="1" max="${table.seats}" required class="w-full bg-slate-50 border-none rounded-xl p-3 text-xs font-bold focus:ring-2 focus:ring-primary/20">
-                                </div>
-                            </div>
-                        </div>
-
-                        <button type="submit" class="w-full py-4 bg-primary text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all mt-6">
-                            Confirm Reservation
-                        </button>
-                    </form>
-                `}
-            `;
-
-            const form = document.getElementById('booking-form');
-            if (form) {
-                form.onsubmit = async (e) => {
-                    e.preventDefault();
-                    const btn = e.target.querySelector('button');
-                    btn.disabled = true;
-                    btn.innerHTML = '<span class="animate-spin material-symbols-outlined text-sm">progress_activity</span>';
-                    
-                    const formData = new FormData(e.target);
-                    const data = Object.fromEntries(formData.entries());
-                    
-                    try {
-                        // 1. Create or Get Client
-                        const clientRes = await fetch('/api/clients/', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                            body: JSON.stringify({
-                                first_name: data.first_name,
-                                last_name: data.last_name,
-                                email: data.email,
-                                phone: '+0000000000' // Placeholder
-                            })
-                        });
-                        const client = await clientRes.json();
-                        
-                        // 2. Create Reservation
-                        await fetch('/api/reservations/', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                            body: JSON.stringify({
-                                client: client.id,
-                                table: table.id,
-                                date: new Date().toISOString().split('T')[0],
-                                start_time: data.start_time,
-                                party_size: data.party_size,
-                                status: 'confirmed'
-                            })
-                        });
-                        
-                        togglePanel(false);
-                        syncData();
-                    } catch (err) {
-                        console.error("Booking failed:", err);
-                        btn.disabled = false;
-                        btn.textContent = 'Retry Reservation';
-                    }
-                };
-            }
-        } else {
-            // Render Upcoming Arrivals Feed
-            const arrivals = state.stats ? state.stats.upcoming_arrivals : [];
-            
-            panel.innerHTML = `
-                <div class="flex justify-between items-center mb-8 lg:mb-10">
-                    <div>
-                        <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Live Feed</h3>
-                        <h2 class="text-xl font-black text-slate-900">Upcoming Arrivals</h2>
-                    </div>
-                    <div class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></div>
-                </div>
-
-                <div class="space-y-4">
-                    ${arrivals.length === 0 ? `
-                        <div class="py-12 text-center">
-                            <span class="material-symbols-outlined text-4xl text-slate-200 mb-3">event_busy</span>
-                            <p class="text-[10px] font-bold text-slate-300 uppercase tracking-widest">No arrivals scheduled</p>
-                        </div>
-                    ` : arrivals.map(r => `
-                        <div class="group/arrival bg-white p-5 rounded-[2rem] border border-slate-100 hover:border-primary/20 hover:shadow-xl hover:shadow-primary/5 transition-all cursor-pointer" onclick="event.stopPropagation(); findTableOnMap('${r.table_label}')">
-                            <div class="flex items-center gap-4 mb-4">
-                                <div class="w-10 h-10 rounded-full bg-blue-50 text-primary flex items-center justify-center font-black text-xs">
-                                    ${r.initials}
-                                </div>
-                                <div class="flex-1">
-                                    <h4 class="text-sm font-black text-slate-900 leading-none mb-1">${r.guest_name}</h4>
-                                    <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Table ${r.table_label} • ${r.party_size} Pax</p>
-                                </div>
-                                <div class="text-right">
-                                    <p class="text-sm font-black text-slate-900">${r.time}</p>
-                                    <span class="text-[8px] font-black uppercase px-2 py-1 rounded-full ${r.status === 'confirmed' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}">
-                                        ${r.status}
-                                    </span>
-                                </div>
-                            </div>
-                            <div class="flex gap-2">
-                                <button onclick="event.stopPropagation(); changeStatus(${r.id}, 'seated')" class="flex-1 py-2.5 bg-slate-50 text-slate-900 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all">Check In</button>
-                                <button onclick="event.stopPropagation(); changeStatus(${r.id}, 'cancelled')" class="px-3 py-2.5 bg-slate-50 text-slate-400 rounded-xl hover:bg-red-50 hover:text-red-500 transition-all">
-                                    <span class="material-symbols-outlined text-base">close</span>
-                                </button>
-                            </div>
-                        </div>
-                    `).join('')}
-                </div>
-
-                <div class="mt-auto pt-8">
-                    <div class="bg-slate-900 rounded-[2rem] p-6 text-white overflow-hidden relative group">
-                        <div class="relative z-10">
-                            <p class="text-[9px] font-black uppercase tracking-widest opacity-60 mb-1">Today's Summary</p>
-                            <h3 class="text-2xl font-black mb-4">${state.stats ? state.stats.reservations_today : 0} Bookings</h3>
-                            <a href="/reservations/" class="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-primary hover:text-white transition-colors">
-                                View Full Log
-                                <span class="material-symbols-outlined text-sm">arrow_forward</span>
-                            </a>
-                        </div>
-                        <div class="absolute -right-4 -bottom-4 opacity-10 rotate-12 transition-transform group-hover:scale-110">
-                            <span class="material-symbols-outlined text-8xl">restaurant</span>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-    };
-
-    const findTableOnMap = (label) => {
-        const table = state.tables.find(t => t.label === label);
-        if (table) {
-            state.selectedTableId = table.id;
-            renderAll();
-        }
-    };
-
-    const changeStatus = async (resId, newStatus) => {
-        try {
-            await fetch(`/api/reservations/${resId}/status/`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                body: JSON.stringify({ status: newStatus }),
-            });
-            syncData();
-        } catch (err) {
-            console.error("Status Update Failed:", err);
-        }
-    };
-
-    // ── Boot ──
-    document.addEventListener('DOMContentLoaded', async () => {
-        await syncLayouts();
-        
-        // Auto-select active layout if exists
-        const active = state.layouts.find(l => l.is_active);
-        if (active) {
-            selectLayout(active);
-        }
-
-        setInterval(() => {
-            if (state.view === 'floorplan') syncData();
-            if (state.view === 'selection') syncLayouts();
-        }, 15000); 
-        
-        document.getElementById('panel-backdrop').onclick = () => togglePanel(false);
-        document.getElementById('back-to-layouts').onclick = backToLayouts;
-        
-        // Mode Controls
-        document.getElementById('btn-view-mode').onclick = () => toggleMode('view');
-        document.getElementById('btn-edit-mode').onclick = () => toggleMode('edit');
-        document.getElementById('btn-save-edit').onclick = saveChanges;
-        document.getElementById('btn-add-table-round').onclick = () => addTable('round');
-        document.getElementById('btn-add-table-rect').onclick = () => addTable('square');
-        document.getElementById('btn-auto-arrange').onclick = autoArrange;
+    document.addEventListener('DOMContentLoaded', function() {
+        fetchAnalytics();
+        // Refresh every 30 seconds
+        setInterval(fetchAnalytics, 30000);
     });
+
+    async function fetchAnalytics() {
+        try {
+            const response = await fetch('{% url "reservations:analytics_dashboard" %}');
+            const data = await response.json();
+            updateStats(data);
+            renderTablePopularity(data.table_utilization);
+            renderPeakHours(data.peak_hours);
+            renderTableRevenue(data.table_revenue);
+        } catch (error) {
+            console.error('Error fetching analytics:', error);
+        }
+    }
+
+    function updateStats(data) {
+        document.getElementById('stat-today-bookings').innerText = data.daily_stats.reservations;
+        document.getElementById('stat-today-covers').innerText = data.daily_stats.covers;
+        document.getElementById('stat-monthly-bookings').innerText = data.monthly_stats.reservations;
+        
+        // Calculate health from api logs
+        const apiLogs = data.logs.api_actions;
+        if (apiLogs.length > 0) {
+            const successCount = apiLogs.filter(log => log.status_code >= 200 && log.status_code < 300).length;
+            const health = Math.round((successCount / apiLogs.length) * 100);
+            document.getElementById('stat-health').innerText = health + '%';
+        }
+    }
+
+    let popularityChart = null;
+    function renderTablePopularity(utilization) {
+        const ctx = document.getElementById('tablePopularityChart').getContext('2d');
+        
+        const labels = utilization.map(item => 'Table ' + item.table__label);
+        const values = utilization.map(item => item.count);
+        
+        if (popularityChart) popularityChart.destroy();
+        
+        popularityChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Reservations',
+                    data: values,
+                    backgroundColor: 'rgba(242, 92, 5, 0.6)',
+                    borderColor: '#F25C05',
+                    borderWidth: 2,
+                    borderRadius: 8,
+                    hoverBackgroundColor: '#F25C05'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        ticks: { color: '#94A3B8' }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: '#94A3B8' }
+                    }
+                }
+            }
+        });
+    }
+
+    let peakChart = null;
+    function renderPeakHours(peakHours) {
+        const ctx = document.getElementById('peakHoursChart').getContext('2d');
+        
+        // Sort by hour
+        peakHours.sort((a, b) => a.hour - b.hour);
+        
+        const labels = peakHours.map(item => item.hour + ':00');
+        const values = peakHours.map(item => item.count);
+        
+        if (peakChart) peakChart.destroy();
+        
+        peakChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Reservations',
+                    data: values,
+                    fill: true,
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    borderColor: '#3B82F6',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointBackgroundColor: '#3B82F6',
+                    pointRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        ticks: { color: '#94A3B8' }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: '#94A3B8' }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderTableRevenue(revenueData) {
+        const tableBody = document.getElementById('table-revenue-list');
+        tableBody.innerHTML = '';
+        
+        revenueData.forEach(item => {
+            const row = `
+                <tr class="border-b border-white/5 hover:bg-white/[0.01] transition-colors">
+                    <td class="px-6 py-4">
+                        <span class="text-sm font-bold text-white">Table ${item.table__label}</span>
+                    </td>
+                    <td class="px-6 py-4 text-right">
+                        <span class="text-sm font-bold text-emerald-400">${item.revenue ? parseFloat(item.revenue).toFixed(2) : '0.00'} DH</span>
+                    </td>
+                </tr>
+            `;
+            tableBody.insertAdjacentHTML('beforeend', row);
+        });
+    }
 </script>
 {% endblock %}

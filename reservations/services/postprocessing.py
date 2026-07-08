@@ -134,8 +134,85 @@ class DetectionPostProcessor:
                 "label_cy":       cy,
             })
 
+        # ─── Stage 4: Normalization & Standardization (Production Pass) ──────
+        if final:
+            final = self.cluster_boxes(final)
+            final = self.normalize_boxes(final)
+            final = self.apply_constraints(final)
+            
+            # Requirement 4: Filter low confidence (<0.5)
+            final = [t for t in final if t['confidence'] >= 0.5]
+            
+            # Re-align to grid for visual consistency
+            final = self.align_to_grid(final)
+            
+            # Re-index labels after filtering
+            for i, t in enumerate(final):
+                t['label'] = f"T{i+1}"
+
         logger.info(f"[POST] Final tables accepted: {len(final)}")
         return final
+
+    # ─── Size Normalization & Clustering ──────────────────────────────────────
+
+    def cluster_boxes(self, tables):
+        """Groups tables into small, medium, and large categories based on area."""
+        for t in tables:
+            area = t['area_pct']
+            if area < 6.0:
+                t['size_cat'] = 'small'
+            elif area < 15.0:
+                t['size_cat'] = 'medium'
+            else:
+                t['size_cat'] = 'large'
+        return tables
+
+    def normalize_boxes(self, tables):
+        """Standardizes sizes within each category while preserving centers."""
+        cats = ['small', 'medium', 'large']
+        for cat in cats:
+            group = [t for t in tables if t.get('size_cat') == cat]
+            if not group: continue
+            
+            avg_w = sum(t['width'] for t in group) / len(group)
+            avg_h = sum(t['height'] for t in group) / len(group)
+            
+            for t in group:
+                # Keep center
+                cx = t['x'] + t['width'] / 2
+                cy = t['y'] + t['height'] / 2
+                
+                t['width']  = avg_w
+                t['height'] = avg_h
+                
+                # Adjust top-left
+                t['x'] = cx - avg_w / 2
+                t['y'] = cy - avg_h / 2
+        return tables
+
+    def apply_constraints(self, tables):
+        """Clamps width and height to reasonable ranges."""
+        for t in tables:
+            cat = t.get('size_cat', 'medium')
+            if cat == 'small':
+                t['width']  = np.clip(t['width'], 4.5, 6.5)
+                t['height'] = np.clip(t['height'], 4.5, 6.5)
+            elif cat == 'medium':
+                t['width']  = np.clip(t['width'], 8.5, 11.5)
+                t['height'] = np.clip(t['height'], 8.5, 11.5)
+            else:
+                t['width']  = np.clip(t['width'], 14.0, 25.0)
+                t['height'] = np.clip(t['height'], 10.0, 18.0)
+        return tables
+
+    def align_to_grid(self, tables, grid_size=0.5):
+        """Nudges positions to a virtual grid for visual order."""
+        for t in tables:
+            t['x'] = round(round(t['x'] / grid_size) * grid_size, 2)
+            t['y'] = round(round(t['y'] / grid_size) * grid_size, 2)
+            t['width'] = round(round(t['width'] / grid_size) * grid_size, 2)
+            t['height'] = round(round(t['height'] / grid_size) * grid_size, 2)
+        return tables
 
     # ─── Box parsing ──────────────────────────────────────────────────────────
 

@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html class="light" lang="en">
+<html lang="en">
 <head>
     <meta charset="utf-8"/>
+    <!-- Blocking theme init: prevents flash on reload -->
+    <script>(function(){var t=localStorage.getItem('curator-theme')||'dark';document.documentElement.classList.add(t);})()</script>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <title>{% block title %}The Curator | Management{% endblock %}</title>
     
@@ -17,119 +19,483 @@
             theme: {
                 extend: {
                     "colors": {
-                        "primary": "#23459f",
-                        "primary-container": "#3f5eb9",
-                        "secondary": "#555f6d",
-                        "tertiary": "#9c0010",
-                        "background": "#f8f9fb",
-                        "surface": "#ffffff",
-                        "on-surface": "#191c1e",
-                        "on-surface-variant": "#444652",
+                        "primary": "#F25C05",
+                        "secondary": "#FF8A4B",
+                        "tertiary": "#FF4D00",
+                        "background": "#020617",
+                        "surface": "#0f172a",
+                        "card": "rgba(30, 41, 59, 0.7)",
+                        "border-color": "rgba(255, 255, 255, 0.1)",
+                        "text-primary": "#F8FAFC",
+                        "text-secondary": "#94A3B8",
                     },
                     "borderRadius": {
-                        "xl": "0.75rem",
-                        "2xl": "1rem",
-                        "3xl": "1.5rem",
+                        "xl": "1rem",
+                        "2xl": "1.5rem",
+                        "3xl": "2.5rem",
                     }
                 },
             },
         }
     </script>
+    <script>
+        /* ── Theme Init ── */
+        // Theme init is already in the head
+    </script>
     <style>
-        body { font-family: 'Manrope', sans-serif; }
+        /* ── Theme Variables ───────────────────────────── */
+        :root {
+            --bg-page:    #020617;
+            --bg-sidebar: #020617;
+            --bg-header:  rgba(2,6,23,0.80);
+            --bg-card:    rgba(15,23,42,0.80);
+            --border-col: rgba(255,255,255,0.08);
+            --text-main:  #F8FAFC;
+            --text-muted: #94A3B8;
+            --input-bg:   rgba(2,6,23,0.50);
+            --input-brd:  rgba(255,255,255,0.10);
+        }
+        html.light {
+            --bg-page:    #F1F5F9;
+            --bg-sidebar: #ffffff;
+            --bg-header:  rgba(255,255,255,0.85);
+            --bg-card:    rgba(255,255,255,0.90);
+            --border-col: rgba(0,0,0,0.08);
+            --text-main:  #0F172A;
+            --text-muted: #64748B;
+            --input-bg:   rgba(241,245,249,0.80);
+            --input-brd:  rgba(0,0,0,0.12);
+        }
+
+        body {
+            font-family: 'Manrope', sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            transition: background-color 0.3s, color 0.3s;
+        }
         .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
+
+        /* Sidebar */
+        #sidebar {
+            background-color: var(--bg-sidebar) !important;
+            border-color: var(--border-col) !important;
+            transition: background-color 0.3s;
+        }
+        /* Top header */
+        header {
+            background-color: var(--bg-header) !important;
+            border-color: var(--border-col) !important;
+        }
+
+        .glass-card {
+            background: var(--bg-card);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-col);
+        }
+        .luxury-gradient {
+            background: linear-gradient(135deg, #F25C05 0%, #FF8A4B 100%);
+        }
+        input, select {
+            background: var(--input-bg) !important;
+            border: 1px solid var(--input-brd) !important;
+            color: var(--text-main) !important;
+        }
+        input:focus, select:focus {
+            border-color: #F25C05 !important;
+        }
+
+        /* ══════════════════════════════════════════════════════
+           GLOBAL LIGHT MODE OVERRIDES
+           Remaps ALL hardcoded dark Tailwind classes used in
+           page templates so every page works without changes.
+        ══════════════════════════════════════════════════════ */
+
+        /* ── Page background ───────────────────────────────── */
+        html.light body,
+        html.light main,
+        html.light .bg-background { background-color: #F1F5F9 !important; }
+
+        /* ── Sidebar & header ──────────────────────────────── */
+        html.light #sidebar .text-text-secondary,
+        html.light .text-text-secondary            { color: #64748B !important; }
+        html.light #sidebar .text-white,
+        html.light header   .text-white            { color: #0F172A !important; }
+        html.light header   .text-text-secondary   { color: #64748B !important; }
+
+        /* Avatar circle in header */
+        html.light .bg-slate-800 { background-color: #E2E8F0 !important; }
+
+        /* ── Glass cards ───────────────────────────────────── */
+        html.light .glass-card {
+            background: rgba(255,255,255,0.92) !important;
+            border-color: rgba(0,0,0,0.07)    !important;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+
+        /* ── Dark page sections (hardcoded bg-[#...]) ──────── */
+        html.light [class*="bg-[#020617]"],
+        html.light [class*="bg-[#0f172a]"],
+        html.light [class*="bg-[#1e293b]"] { background-color: #F8FAFC !important; }
+
+        /* ── bg-surface / bg-card token classes ────────────── */
+        html.light .bg-surface { background-color: #ffffff !important; }
+        html.light .bg-card    { background-color: rgba(255,255,255,0.92) !important; }
+
+        /* ── Common semi-transparent dark overlays ─────────── */
+        html.light .bg-black\/40,
+        html.light .bg-black\/60,
+        html.light .bg-black\/80  { background-color: rgba(100,116,139,0.08) !important; }
+        html.light .bg-white\/5   { background-color: rgba(0,0,0,0.04) !important; }
+        html.light .bg-white\/\[0\.02\],
+        html.light .bg-white\/\[0\.03\] { background-color: rgba(0,0,0,0.02) !important; }
+
+        /* ── Table rows & dividers ─────────────────────────── */
+        html.light .divide-white\/5 > * + *       { border-color: rgba(0,0,0,0.07) !important; }
+        html.light .border-white\/5               { border-color: rgba(0,0,0,0.07) !important; }
+        html.light .border-white\/\[0\.08\]       { border-color: rgba(0,0,0,0.07) !important; }
+        html.light tr.group:hover                  { background-color: rgba(0,0,0,0.025) !important; }
+
+        /* ── Text colours ──────────────────────────────────── */
+        html.light .text-white  { color: #0F172A !important; }
+        html.light .text-slate-400,
+        html.light .text-slate-500 { color: #64748B !important; }
+
+        /* Keep accent / status colours untouched */
+        html.light .text-primary,
+        html.light .text-emerald-400,
+        html.light .text-blue-400,
+        html.light .text-red-400,
+        html.light .text-amber-500,
+        html.light .text-orange-400 { /* inherit as-is */ }
+
+        /* ── Stat / metric numbers in page cards ───────────── */
+        html.light p.text-white,
+        html.light span.text-white { color: #0F172A !important; }
+
+        /* ── Filter & search bar buttons ───────────────────── */
+        html.light .status-btn.active-filter,
+        html.light .bg-white\/5.text-white {
+            background-color: rgba(242,92,5,0.10) !important;
+            color: #F25C05 !important;
+        }
+
+        /* ── Inputs & selects ──────────────────────────────── */
+        html.light input,
+        html.light select,
+        html.light textarea {
+            background: rgba(241,245,249,0.9) !important;
+            border-color: rgba(0,0,0,0.12) !important;
+            color: #0F172A !important;
+        }
+        html.light input::placeholder,
+        html.light textarea::placeholder { color: #94A3B8 !important; }
+
+        /* ── Breadcrumb / top-bar left labels ──────────────── */
+        html.light .text-text-primary { color: #0F172A !important; }
+
+        /* ── Theme Toggle Button ───────────────────────── */
+        #theme-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            padding: 10px 20px;
+            border-radius: 1rem;
+            border: none;
+            cursor: pointer;
+            font-family: 'Manrope', sans-serif;
+            font-size: 0.875rem;
+            font-weight: 600;
+            background: transparent;
+            color: var(--text-muted);
+            transition: background 0.2s, color 0.2s;
+        }
+        #theme-toggle:hover {
+            background: rgba(242,92,5,0.08);
+            color: #F25C05;
+        }
+        /* Pill track */
+        .toggle-track {
+            margin-left: auto;
+            width: 44px;
+            height: 24px;
+            border-radius: 999px;
+            background: rgba(255,255,255,0.10);
+            position: relative;
+            transition: background 0.3s;
+            flex-shrink: 0;
+        }
+        html.light .toggle-track { background: #F25C05; }
+        /* Pill thumb */
+        .toggle-thumb {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #94A3B8;
+            transition: transform 0.3s, background 0.3s;
+        }
+        html.light .toggle-thumb {
+            transform: translateX(20px);
+            background: #ffffff;
+        }
+
+        /* ── Custom Notifications ──────────────────────── */
+        #sr-toast-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+        .sr-toast {
+            background: var(--bg-card);
+            border: 1px solid var(--border-col);
+            color: var(--text-main);
+            padding: 16px 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transform: translateY(20px);
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: auto;
+        }
+        .sr-toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        .sr-toast .icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: 24px;
+        }
+        .sr-toast.success .icon { color: #10B981; }
+        .sr-toast.error .icon { color: #EF4444; }
+        .sr-toast.warning .icon { color: #F59E0B; }
+        .sr-toast.info .icon { color: #3B82F6; }
+        
+        #sr-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+            z-index: 9998;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        #sr-modal-overlay.show {
+            opacity: 1;
+            visibility: visible;
+        }
+        .sr-modal {
+            background: var(--bg-card);
+            border: 1px solid var(--border-col);
+            padding: 24px;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            transform: scale(0.95) translateY(10px);
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            color: var(--text-main);
+        }
+        #sr-modal-overlay.show .sr-modal {
+            transform: scale(1) translateY(0);
+            opacity: 1;
+        }
+        .sr-modal-header {
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .sr-modal-header .icon {
+            color: #F25C05;
+        }
+        .sr-modal-body {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-bottom: 24px;
+        }
+        .sr-modal-input {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--input-brd);
+            color: var(--text-main);
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 12px;
+            font-family: inherit;
+        }
+        .sr-modal-input:focus {
+            outline: none;
+            border-color: #F25C05;
+        }
+        .sr-modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+        .sr-modal-btn {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+        .sr-modal-btn.cancel {
+            background: rgba(255,255,255,0.1);
+            color: var(--text-main);
+        }
+        .sr-modal-btn.cancel:hover {
+            background: rgba(255,255,255,0.15);
+        }
+        .sr-modal-btn.confirm {
+            background: linear-gradient(135deg, #F25C05 0%, #FF8A4B 100%);
+            color: #fff;
+            box-shadow: 0 4px 10px rgba(242,92,5,0.3);
+        }
+        .sr-modal-btn.confirm:hover {
+            transform: scale(1.02);
+        }
+
         {% block extra_css %}{% endblock %}
     </style>
 </head>
-<body class="bg-background text-on-surface antialiased overflow-x-hidden">
+<body class="bg-background text-text-primary antialiased overflow-x-hidden">
 
     <!-- Mobile Sidebar Backdrop -->
-    <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity duration-300 opacity-0"></div>
+    <div id="sidebar-backdrop" class="fixed inset-0 bg-black/60 backdrop-blur-md z-40 hidden lg:hidden transition-opacity duration-300 opacity-0"></div>
 
     <!-- Global Sidebar -->
-    <aside id="sidebar" class="fixed left-0 top-0 h-full w-64 p-6 flex flex-col gap-4 bg-white shadow-[40px_0_40px_-20px_rgba(0,0,0,0.04)] z-50 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
-        <div class="mb-8 px-2 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white">
-                    <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">restaurant</span>
+    <aside id="sidebar" class="fixed left-0 top-0 h-full w-64 p-6 flex flex-col gap-4 bg-[#020617] border-r border-white/5 z-50 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
+        <div class="mb-10 px-2 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 rounded-2xl luxury-gradient flex items-center justify-center text-white shadow-lg shadow-primary/20">
+                    <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">restaurant</span>
                 </div>
-                <h1 class="text-lg font-black text-slate-900 tracking-tighter">The Curator</h1>
+                <div>
+                    <h1 class="text-lg font-extrabold text-white tracking-tight leading-none mb-1">The Curator</h1>
+                    <span class="text-[10px] font-bold text-primary uppercase tracking-[0.2em]">Management</span>
+                </div>
             </div>
             <!-- Close button for mobile -->
-            <button id="close-sidebar" class="lg:hidden p-2 text-slate-400 hover:text-primary transition-colors">
+            <button id="close-sidebar" class="lg:hidden p-2 text-text-secondary hover:text-primary transition-colors">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
         
-        <nav class="flex-1 flex flex-col gap-1 overflow-y-auto no-scrollbar">
-            <!-- Fixed Nav: Live Status -->
-            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'dashboard' %}">
-                <span class="material-symbols-outlined text-lg">broadcast_on_home</span>
-                <span class="text-sm">Live Engine</span>
+        <nav class="flex-1 flex flex-col gap-2 overflow-y-auto no-scrollbar">
+            <!-- Fixed Nav: Dashboard -->
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name in 'dashboard index' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'dashboard' %}">
+                <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+                <span class="text-sm">Insights & Stats</span>
             </a>
 
+
+
             <!-- Fixed Nav: Reservations -->
-            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'reservations' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'reservations' %}">
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'reservations' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'reservations' %}">
                 <span class="material-symbols-outlined text-lg">calendar_month</span>
                 <span class="text-sm">Reservations</span>
             </a>
 
 
             <!-- Fixed Nav: Floor Plan -->
-            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'floor_plan' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'floor_plan' %}">
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'floor_plan' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'floor_plan' %}">
                 <span class="material-symbols-outlined text-lg">layers</span>
                 <span class="text-sm">Floor Plan</span>
             </a>
 
-            <!-- Fixed Nav: AI Vision -->
-            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'ai_detection' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'ai_detection' %}">
-                <span class="material-symbols-outlined text-lg">psychology</span>
+            <!-- Fixed Nav: AI Blueprint -->
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'ai_blueprint' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'ai_blueprint' %}">
+                <span class="material-symbols-outlined text-lg">architecture</span>
                 <span class="text-sm">AI Blueprint</span>
             </a>
 
+
+            <!-- Fixed Nav: Create Pack -->
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'packs' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'packs' %}">
+                <span class="material-symbols-outlined text-lg">add_box</span>
+                <span class="text-sm">Create Pack</span>
+            </a>
+
+            <!-- Fixed Nav: Products -->
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'products' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'products' %}">
+                <span class="material-symbols-outlined text-lg">storefront</span>
+                <span class="text-sm">Products</span>
+            </a>
+
             <!-- Fixed Nav: Website Sync -->
-            <a class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all {% if request.resolver_match.url_name == 'website_sync' %}bg-slate-100 text-primary font-bold shadow-sm{% else %}text-slate-600 hover:bg-slate-50{% endif %}" href="{% url 'website_sync' %}">
+            <a class="flex items-center gap-3 px-5 py-3 rounded-2xl transition-all font-semibold {% if request.resolver_match.url_name == 'website_sync' %}luxury-gradient text-white shadow-lg shadow-primary/20{% else %}text-text-secondary hover:bg-white/5 hover:text-white{% endif %}" href="{% url 'website_sync' %}">
                 <span class="material-symbols-outlined text-lg">sync</span>
-                <span class="text-sm">Website Sync</span>
+                <span class="text-sm">Website Sync / API</span>
             </a>
         </nav>
 
-        <div class="mt-auto pt-6 border-t border-slate-100 flex flex-col gap-1">
-            <a class="flex items-center gap-3 px-4 py-3 text-red-500 hover:bg-slate-50 transition-all rounded-xl" href="/admin/logout/">
-                <span class="material-symbols-outlined text-lg">logout</span>
+        <div class="mt-auto pt-6 border-t border-white/5 flex flex-col gap-1">
+            <!-- Light / Dark Mode Toggle -->
+            <button id="theme-toggle" title="Toggle light/dark mode">
+                <span class="material-symbols-outlined text-lg" id="theme-icon">dark_mode</span>
+                <span id="theme-label">Dark Mode</span>
+                <span class="toggle-track">
+                    <span class="toggle-thumb"></span>
+                </span>
+            </button>
+
+            <a class="flex items-center gap-3 px-5 py-3 text-red-400 hover:bg-red-500/10 font-bold transition-all rounded-2xl group" href="{% url 'logout' %}">
+                <span class="material-symbols-outlined text-lg group-hover:scale-110 transition-transform">logout</span>
                 <span class="text-sm">Sign Out</span>
             </a>
         </div>
+
     </aside>
 
     <main class="lg:ml-64 min-h-screen transition-all duration-300">
         <!-- Top App Bar -->
-        <header class="flex justify-between items-center px-4 lg:px-8 w-full h-16 bg-white/80 backdrop-blur-md border-b border-slate-100 sticky top-0 z-40">
+        <header class="flex justify-between items-center px-6 lg:px-10 w-full h-20 bg-[#020617]/80 backdrop-blur-xl border-b border-white/5 sticky top-0 z-40">
             <div class="flex items-center gap-4">
-                <button id="toggle-sidebar" class="lg:hidden p-2 text-slate-400 hover:text-primary transition-colors">
+                <button id="toggle-sidebar" class="lg:hidden p-2 text-text-secondary hover:text-primary transition-colors">
                     <span class="material-symbols-outlined">menu</span>
                 </button>
                 <div class="hidden lg:block">
                    {% block top_bar_left %}{% endblock %}
                 </div>
                 <!-- Small screen title -->
-                <div class="lg:hidden font-black text-slate-900 tracking-tighter">
+                <div class="lg:hidden flex items-center gap-3 font-bold text-white tracking-tight">
+                    <div class="w-8 h-8 rounded-lg luxury-gradient flex items-center justify-center text-white">
+                        <span class="material-symbols-outlined text-xs" style="font-variation-settings: 'FILL' 1;">restaurant</span>
+                    </div>
                     The Curator
                 </div>
             </div>
             
-            <div class="flex items-center gap-2 lg:gap-4">
-                <button class="p-2 text-slate-400 hover:text-primary transition-colors">
-                    <span class="material-symbols-outlined">notifications</span>
-                </button>
-                <div class="h-8 w-[1px] bg-slate-100 mx-1 lg:mx-2"></div>
-                <div class="flex items-center gap-2 lg:gap-3">
-                    <div class="text-right hidden sm:block">
-                        <p class="text-xs font-black leading-tight text-slate-900">Julian Marc</p>
-                        <p class="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Maitre D'</p>
+            <div class="flex items-center gap-6">
+                <div class="hidden md:flex flex-col items-end">
+                    <p class="text-xs font-bold text-white">{{ request.user.username|capfirst }}</p>
+                    <p class="text-[10px] font-bold text-primary uppercase tracking-widest">Administrator</p>
+                </div>
+                <div class="w-10 h-10 rounded-full border-2 border-primary/20 p-0.5">
+                    <div class="w-full h-full rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold text-primary">
+                        {{ request.user.username.0|upper }}
                     </div>
-                    <div class="w-8 h-8 rounded-lg bg-primary shadow-sm"></div>
                 </div>
             </div>
         </header>
@@ -141,6 +507,7 @@
     </main>
 
     <script>
+        /* ── Sidebar open / close ──────────────────────── */
         const sidebar = document.getElementById('sidebar');
         const sidebarBackdrop = document.getElementById('sidebar-backdrop');
         const toggleSidebarBtn = document.getElementById('toggle-sidebar');
@@ -164,13 +531,161 @@
         if (closeSidebarBtn) closeSidebarBtn.onclick = () => toggleSidebar(false);
         if (sidebarBackdrop) sidebarBackdrop.onclick = () => toggleSidebar(false);
 
-        // Close sidebar on navigation (mobile)
         document.querySelectorAll('#sidebar nav a').forEach(link => {
-            link.onclick = () => {
-                if (window.innerWidth < 1024) toggleSidebar(false);
-            };
+            link.onclick = () => { if (window.innerWidth < 1024) toggleSidebar(false); };
+        });
+
+        /* ── Light / Dark Mode Toggle ──────────────────── */
+        const html       = document.documentElement;
+        const themeBtn   = document.getElementById('theme-toggle');
+        const themeIcon  = document.getElementById('theme-icon');
+        const themeLabel = document.getElementById('theme-label');
+
+        function applyTheme(mode) {
+            if (mode === 'light') {
+                html.classList.add('light');
+                html.classList.remove('dark');
+                themeIcon.textContent  = 'light_mode';
+                themeLabel.textContent = 'Light Mode';
+            } else {
+                html.classList.remove('light');
+                html.classList.add('dark');
+                themeIcon.textContent  = 'dark_mode';
+                themeLabel.textContent = 'Dark Mode';
+            }
+            localStorage.setItem('curator-theme', mode);
+        }
+
+        // Load saved preference (default: dark)
+        const savedTheme = localStorage.getItem('curator-theme') || 'dark';
+        applyTheme(savedTheme);
+
+        themeBtn.addEventListener('click', () => {
+            const current = html.classList.contains('light') ? 'light' : 'dark';
+            applyTheme(current === 'light' ? 'dark' : 'light');
         });
     </script>
     {% block extra_js %}{% endblock %}
+    <!-- Custom Notification UI -->
+    <div id="sr-toast-container"></div>
+    <div id="sr-modal-overlay">
+        <div class="sr-modal">
+            <div class="sr-modal-header"><span class="material-symbols-outlined icon">info</span> <span id="sr-modal-title">Attention</span></div>
+            <div class="sr-modal-body">
+                <div id="sr-modal-message"></div>
+                <input type="text" id="sr-modal-input" class="sr-modal-input" style="display: none;" />
+            </div>
+            <div class="sr-modal-actions">
+                <button class="sr-modal-btn cancel" id="sr-modal-cancel">Cancel</button>
+                <button class="sr-modal-btn confirm" id="sr-modal-confirm">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.showNotification = function(message, type = 'info') {
+            const container = document.getElementById('sr-toast-container');
+            const toast = document.createElement('div');
+            toast.className = `sr-toast ${type}`;
+            
+            let icon = 'info';
+            if (type === 'success') icon = 'check_circle';
+            if (type === 'error') icon = 'error';
+            if (type === 'warning') icon = 'warning';
+            
+            toast.innerHTML = `<span class="material-symbols-outlined icon">${icon}</span> <span style="font-weight: 500; font-size: 14px;">${message}</span>`;
+            container.appendChild(toast);
+            
+            toast.offsetHeight; 
+            toast.classList.add('show');
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        };
+
+        let srModalResolve = null;
+        let srModalMode = null;
+
+        function closeSrModal() {
+            document.getElementById('sr-modal-overlay').classList.remove('show');
+            if (srModalResolve) {
+                srModalResolve(srModalMode === 'confirm' ? false : null);
+                srModalResolve = null;
+            }
+            document.removeEventListener('keydown', handleSrModalKey);
+        }
+
+        function handleSrModalKey(e) {
+            if (e.key === 'Escape') closeSrModal();
+            if (e.key === 'Enter') {
+                document.getElementById('sr-modal-confirm').click();
+            }
+        }
+
+        window.showConfirm = function(message) {
+            return new Promise(resolve => {
+                if (srModalResolve) srModalResolve(false);
+                srModalResolve = resolve;
+                srModalMode = 'confirm';
+                
+                document.getElementById('sr-modal-title').textContent = 'Confirmation';
+                document.getElementById('sr-modal-message').textContent = message;
+                document.getElementById('sr-modal-input').style.display = 'none';
+                document.getElementById('sr-modal-cancel').style.display = 'block';
+                document.getElementById('sr-modal-confirm').textContent = 'Confirm';
+                
+                document.getElementById('sr-modal-overlay').classList.add('show');
+                
+                const confirmBtn = document.getElementById('sr-modal-confirm');
+                const cancelBtn = document.getElementById('sr-modal-cancel');
+                
+                confirmBtn.onclick = () => {
+                    document.getElementById('sr-modal-overlay').classList.remove('show');
+                    srModalResolve(true);
+                    srModalResolve = null;
+                    document.removeEventListener('keydown', handleSrModalKey);
+                };
+                cancelBtn.onclick = closeSrModal;
+                document.addEventListener('keydown', handleSrModalKey);
+                confirmBtn.focus();
+            });
+        };
+
+        window.showPrompt = function(message, defaultValue = '') {
+            return new Promise(resolve => {
+                if (srModalResolve) srModalResolve(null); 
+                srModalResolve = resolve;
+                srModalMode = 'prompt';
+                
+                document.getElementById('sr-modal-title').textContent = 'Input Required';
+                document.getElementById('sr-modal-message').textContent = message;
+                
+                const inputField = document.getElementById('sr-modal-input');
+                inputField.style.display = 'block';
+                inputField.value = defaultValue;
+                
+                document.getElementById('sr-modal-cancel').style.display = 'block';
+                document.getElementById('sr-modal-confirm').textContent = 'Submit';
+                
+                document.getElementById('sr-modal-overlay').classList.add('show');
+                inputField.focus();
+                
+                const confirmBtn = document.getElementById('sr-modal-confirm');
+                const cancelBtn = document.getElementById('sr-modal-cancel');
+                
+                confirmBtn.onclick = () => {
+                    const val = inputField.value;
+                    document.getElementById('sr-modal-overlay').classList.remove('show');
+                    srModalResolve(val);
+                    srModalResolve = null;
+                    document.removeEventListener('keydown', handleSrModalKey);
+                };
+                cancelBtn.onclick = closeSrModal;
+                document.addEventListener('keydown', handleSrModalKey);
+            });
+        };
+    </script>
 </body>
 </html>

@@ -14,6 +14,10 @@ DEBUG = config('DEBUG', default=True, cast=bool)
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost').split(',')
 CSRF_TRUSTED_ORIGINS = ['http://127.0.0.1:8000', 'http://localhost:8000']
 
+# Public and Secret Keys for API Validation (comma-separated from .env)
+PK_KEYS = config('PK_KEYS', default='').split(',')
+API_KEYS = config('API_KEYS', default='').split(',')
+
 # ─── Applications ───────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -42,6 +46,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'reservations.middleware.ApiExceptionMiddleware',
 ]
 
 
@@ -84,6 +89,17 @@ DATABASES = {
     }
 }
 
+CACHES = {
+    'default': {
+        'BACKEND': config(
+            'DJANGO_CACHE_BACKEND',
+            default='django.core.cache.backends.locmem.LocMemCache',
+        ),
+        'LOCATION': config('DJANGO_CACHE_LOCATION', default='smart-reserve-cache'),
+        'TIMEOUT': config('DJANGO_CACHE_TIMEOUT', default=300, cast=int),
+    }
+}
+
 # ─── Auth ───────────────────────────────────────────────────────────────────────
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -97,11 +113,15 @@ LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'UTC'
 USE_I18N = True
 USE_TZ = True
-LOGIN_URL = '/admin/login/'
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/'
+LOGOUT_REDIRECT_URL = '/login/'
 
 # ─── Static & Media ─────────────────────────────────────────────────────────────
 STATIC_URL = '/static/'
+STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+#STATICFILES_DIRS = [BASE_DIR / 'static']
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
@@ -157,10 +177,7 @@ LOGGING = {
 }
 
 # ─── CORS (allow external systems like WordPress to call the API) ────────────────
-CORS_ALLOWED_ORIGINS = config(
-    'CORS_ALLOWED_ORIGINS',
-    default='http://localhost:3000,http://127.0.0.1:8000,http://localhost,http://127.0.0.1'
-).split(',')
+CORS_ALLOW_ALL_ORIGINS = True
 
 from corsheaders.defaults import default_headers
 CORS_ALLOW_HEADERS = list(default_headers) + [
@@ -196,6 +213,7 @@ TABLE_DETECTION_CLASSES = None
 # Class IDs treated as chairs (used for seat proximity estimation).
 # None for custom single-class model. For COCO: [56, 57]
 TABLE_CHAIR_CLASSES = None
+TABLE_CHAIR_CONFIDENCE = config('TABLE_CHAIR_CONFIDENCE', default=0.25, cast=float)
 
 # ─ Detection pipeline mode ────────────────────────────────────────────────────
 #   'smart'    → YOLO + tiling + dark aug + ROI contour refinement  [DEFAULT]
@@ -222,8 +240,36 @@ AI_AUGMENTED_PASS = config('AI_AUGMENTED_PASS', default=True, cast=bool)
 # Fast bilateral filter (sigma adaptive to darkness level). ~2ms per image.
 AI_DENOISE = config('AI_DENOISE', default=True, cast=bool)
 
+# Single-pass pipeline performance controls.
+AI_PIPELINE_MAX_IMAGE_SIDE = config('AI_PIPELINE_MAX_IMAGE_SIDE', default=960, cast=int)
+AI_DETECTION_CACHE_PREFIX = config('AI_DETECTION_CACHE_PREFIX', default='ai-detection')
+AI_DETECTION_CACHE_TIMEOUT = config('AI_DETECTION_CACHE_TIMEOUT', default=300, cast=int)
+AI_RENDER_FLOORPLAN = config('AI_RENDER_FLOORPLAN', default=True, cast=bool)
+
 # ─ Debug artefacts ────────────────────────────────────────────────────────────
 # Set True to save raw YOLO boxes + ROI outlines + perspective warp to
 # media/debug_ai/ on every detection request. Enable during testing, disable in prod.
-DEBUG_AI_DETECTION = config('DEBUG_AI_DETECTION', default=True, cast=bool)
+DEBUG_AI_DETECTION = config('DEBUG_AI_DETECTION', default=False, cast=bool)
 
+# ─ Authentication ─────────────────────────────────────────────────────────────
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'dashboard'
+LOGOUT_REDIRECT_URL = 'login'
+
+# ─ CORS (Cross-Origin Resource Sharing) ────────────────────────────────────────
+# Allow Flutter Web and any mobile app to reach our APIs and media files
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:7070",
+    "http://127.0.0.1:7070",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:9090",
+    "http://127.0.0.1:9090",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+
+CORS_ALLOW_ALL_ORIGINS = True
+
+# Allow CORS on API routes AND media files (so Flutter can load room images)
+CORS_URLS_REGEX = r'^/(api/public|media)/.*$'

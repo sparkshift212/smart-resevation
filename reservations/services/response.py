@@ -15,7 +15,8 @@ from rest_framework import status as http_status
 def success_response(data, status=http_status.HTTP_200_OK, **extra):
     """Wrap *data* in the standard success envelope."""
     body = {"success": True, "data": data}
-    body.update(extra)
+    if extra:
+        body.update(extra)
     return Response(body, status=status)
 
 

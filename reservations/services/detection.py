@@ -37,6 +37,7 @@ import time
 
 from ultralytics import YOLO
 from django.conf import settings
+from sklearn.cluster import DBSCAN
 
 logger = logging.getLogger('integration')
 
@@ -85,6 +86,12 @@ FILTER_ASP_MAX       = 9.0    # Max width/height
 FILTER_CEIL_Y        = 0.22   # Top 22% of frame = ceiling zone (stricter)
 FILTER_CEIL_ASP      = 1.05   # Near-square objects near top → likely hanging light
 
+# Chair-to-Table Inference (Indirect Detection)
+CHAIR_CLASS_ID       = 56     # COCO 'chair' ID. Update if using custom weights.
+CHAIR_CLUSTER_MAX_DIST = 180  # Max pixel distance between chairs in one cluster
+CHAIR_MIN_PER_TABLE  = 2      # Min chairs to form a table
+CHAIR_INFER_CONF     = 0.35   # Confidence for chair detection
+
 
 # ─── Image Pre-processor (Phase 2) ────────────────────────────────────────────
 
@@ -103,38 +110,45 @@ class ImagePreprocessor:
     """
 
     def preprocess(self, image):
-        """Returns (processed_image, is_dark, dark_level)."""
+        """
+        Full-spectrum quality enhancement pipeline (v4.0).
+        Steps: Noise Reduction -> Normalization -> Contrast Boost -> Edge Sharpening.
+        """
         t0  = time.time()
         img = image.copy()
 
-        # 1. Smart resize
+        # 1. Smart resize (maintains long-edge MAX_INFER_DIM)
         img = self._smart_resize(img)
 
-        # 2. Brightness check
+        # 2. Noise Reduction (Bilateral)
+        # Keeps edges sharp while smoothing sensor noise / JPEG artifacts
+        denoise_sigma = getattr(settings, 'AI_PREP_DENOISE_SIGMA', 35)
+        img = cv2.bilateralFilter(img, d=5, sigmaColor=denoise_sigma, sigmaSpace=denoise_sigma)
+
+        # 3. Brightness Analysis
         mean_lum = self._mean_luminance(img)
         is_dark  = mean_lum < DARK_MEAN_THRESHOLD
 
+        # 4. Normalization & Contrast (Linear)
+        # alpha=1.1 (10% contrast), beta=10 (light brightness nudge)
+        img = cv2.convertScaleAbs(img, alpha=1.1, beta=10)
+
+        # 5. Local Contrast Enhancement (CLAHE)
         if is_dark:
-            # Determine severity: 0-1 scale where 1 is very dark
-            dark_level = max(0.0, min(1.0, 1.0 - mean_lum / DARK_MEAN_THRESHOLD))
-
-            # 3a. Auto-gamma (LUT ~1ms)
+            # Stronger boost for dark/nightclub scenes
             img = self._auto_gamma(img, mean_lum)
-            logger.info(f"[PREP] Dark scene (lum={mean_lum:.1f}, level={dark_level:.2f}) — gamma applied")
+            img = self._apply_clahe(img, clip_limit=3.5)
+        else:
+            # Subtle pop for bright architectural blueprints
+            img = self._apply_clahe(img, clip_limit=1.8)
 
-            # 3b. CLAHE on luminance only (~10ms), stronger for very dark images
-            clip = 2.0 + dark_level * 1.5   # 2.0–3.5 depending on darkness
-            img  = self._apply_clahe(img, clip_limit=clip)
-
-            # 3c. Bilateral denoise only if explicitly enabled (~2ms)
-            if getattr(settings, 'AI_DENOISE', True):
-                # Stronger denoising for very dark/neon images
-                sigma = int(30 + dark_level * 20)   # 30–50
-                img   = cv2.bilateralFilter(img, d=5, sigmaColor=sigma, sigmaSpace=sigma)
-                logger.info(f"[PREP] Bilateral denoise applied (sigma={sigma})")
+        # 6. Edge Enhancement (Unsharp Mask)
+        # Boosts boundary gradients to help YOLO and Contour extraction
+        blur = cv2.GaussianBlur(img, (0, 0), 2.0)
+        img  = cv2.addWeighted(img, 1.5, blur, -0.5, 0)
 
         elapsed = round((time.time() - t0) * 1000)
-        logger.info(f"[PREP] Done in {elapsed}ms | dark={is_dark} | lum={mean_lum:.1f}")
+        logger.info(f"[PREP] High-Quality Enhancement: {elapsed}ms | dark={is_dark} | lum={mean_lum:.1f}")
         return img, is_dark
 
     def make_brightened_variant(self, preprocessed_image, factor=1.40):
@@ -810,63 +824,188 @@ class SemanticSegmentationHandler:
         return None
 
 
+# ─── Chair Inferer (Indirect Detection) ──────────────────────────────────────
+
+class ChairInferer:
+    """
+    Infers tables by clustering spatially-close chairs.
+    Solves: occluded tables or perspective-heavy scenes.
+    """
+    def infer_tables(self, boxes, img_h, img_w):
+        """
+        Input: list of box dicts from YOLO.
+        Output: list of inferred table box dicts.
+        """
+        # 1. Filter for chairs
+        chairs = [b for b in boxes if b.get('cls') == CHAIR_CLASS_ID and b.get('conf', 0) > CHAIR_INFER_CONF]
+        if len(chairs) < CHAIR_MIN_PER_TABLE:
+            return []
+
+        # 2. Extract centers for clustering
+        centers = []
+        for c in chairs:
+            cx = (c['x1'] + c['x2']) / 2
+            cy = (c['y1'] + c['y2']) / 2
+            centers.append([cx, cy])
+        
+        X = np.array(centers)
+
+        # 3. Clustering (DBSCAN)
+        # eps is the max distance between two samples for one to be considered as in the neighborhood of the other.
+        # Adaptive eps based on image height (perspective) - simpler: use constant for now
+        clustering = DBSCAN(eps=CHAIR_CLUSTER_MAX_DIST, min_samples=CHAIR_MIN_PER_TABLE).fit(X)
+        labels = clustering.labels_
+
+        inferred_tables = []
+        unique_labels = set(labels)
+        
+        for label in unique_labels:
+            if label == -1: continue # Noise
+            
+            # Get chairs in this cluster
+            cluster_indices = np.where(labels == label)[0]
+            cluster_chairs = [chairs[i] for i in cluster_indices]
+            cluster_pts = X[cluster_indices]
+            
+            # 4. Compute table bounds
+            # Center of the cluster
+            avg_cx = np.mean(cluster_pts[:, 0])
+            avg_cy = np.mean(cluster_pts[:, 1])
+            
+            # Estimate size based on spread + padding
+            min_x, min_y = np.min(cluster_pts, axis=0)
+            max_x, max_y = np.max(cluster_pts, axis=0)
+            
+            spread_w = max_x - min_x
+            spread_h = max_y - min_y
+            
+            # Logic: Table is usually in the middle of chairs. 
+            # If spread is small (2 chairs), assume standard size.
+            table_w = max(120, spread_w * 0.8)
+            table_h = max(120, spread_h * 0.8)
+            
+            # Limit table size
+            table_w = min(table_w, 400)
+            table_h = min(table_h, 400)
+
+            inferred_tables.append({
+                'x1': float(avg_cx - table_w/2),
+                'y1': float(avg_cy - table_h/2),
+                'x2': float(avg_cx + table_w/2),
+                'y2': float(avg_cy + table_h/2),
+                'conf': float(np.mean([c['conf'] for c in cluster_chairs]) * 0.9), # Penalty for inference
+                'cls': 0, # Map back to Table class
+                '_inferred': True,
+                'seats': len(cluster_chairs)
+            })
+            
+        logger.info(f"[CHAIR] Inferred {len(inferred_tables)} tables from {len(chairs)} chairs")
+        return inferred_tables
+
+
 # ─── Perspective Corrector ────────────────────────────────────────────────────
 
 class PerspectiveCorrector:
     """Vanishing-point estimation via HoughLines (lightweight)."""
 
     def correct_perspective(self, image):
-        height, width = image.shape[:2]
-        gray  = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        edges = cv2.Canny(gray, 50, 150, apertureSize=3)
-        lines = cv2.HoughLines(edges, 1, np.pi / 180, 150)
+        """
+        Safe vanishing-point estimation via HoughLines.
+        Prevents infinite loops and O(N^2) complexity explosions.
+        """
+        t0 = time.time()
+        try:
+            height, width = image.shape[:2]
+            gray  = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            # Use smaller aperture and higher thresholds for faster edge detection
+            edges = cv2.Canny(gray, 80, 200, apertureSize=3)
+            # Limit number of lines to prevent N^2 point generation later
+            lines = cv2.HoughLines(edges, 1, np.pi / 180, 150)
 
-        if lines is None:
+            if lines is None:
+                return image, None
+
+            horizontals, verticals = [], []
+            for line in lines[:100]: # Cap at 100 lines
+                rho, theta = line[0]
+                # Filter for near-vertical lines (vp_x candidate)
+                if theta < np.pi / 10 or theta > 9 * np.pi / 10:
+                    verticals.append((rho, theta))
+                # Filter for near-horizontal lines (vp_y candidate)
+                elif np.pi/3 < theta < 2*np.pi/3:
+                    horizontals.append((rho, theta))
+
+            # Need at least 2 vertical lines to estimate a vanishing point
+            if len(verticals) < 2:
+                logger.info("[PERSPECTIVE] Not enough vertical lines for correction")
+                return image, None
+
+            def intersection(l1, l2):
+                r1, t1 = l1; r2, t2 = l2
+                A = np.array([[np.cos(t1), np.sin(t1)], [np.cos(t2), np.sin(t2)]])
+                b = np.array([[r1], [r2]])
+                det = np.linalg.det(A)
+                if np.abs(det) < 0.001: # Avoid parallel or near-parallel lines
+                    return None
+                try:
+                    x0 = np.linalg.solve(A, b)
+                    return float(x0[0][0]), float(x0[1][0])
+                except np.linalg.LinAlgError:
+                    return None
+
+            # ── Point generation (O(N) sampling instead of O(N^2) full join) ──
+            pts = []
+            max_pts = 300
+            for i in range(min(len(verticals) - 1, max_pts)):
+                p = intersection(verticals[i], verticals[i+1])
+                if p: pts.append(p)
+                # Timeout guard (200ms)
+                if (time.time() - t0) > 0.2:
+                    logger.warning("[PERSPECTIVE] Calculation timeout — skipping")
+                    return image, None
+
+            if not pts:
+                return image, None
+
+            # Median is robust against outliers from random intersections
+            vp_x = np.median([p[0] for p in pts])
+            vp_y = np.median([p[1] for p in pts])
+
+            # Logic check: vanishing point should usually be outside image or near top/bottom
+            # for typical perspective. If it's dead centre, correction might be too aggressive.
+            if 0.3 * height < vp_y < 0.7 * height:
+                logger.debug("[PERSPECTIVE] VP too central — likely false detection")
+                return image, None
+
+            # ── Source Points Estimation ─────────────────────────────────────
+            y_top = max(int(vp_y + height // 12), height // 4)
+            if y_top >= height * 0.85:
+                return image, None
+
+            # Geometric transform factor
+            denom = max(1, height - vp_y)
+            factor = (height - y_top) / denom
+            
+            x_tl   = int(vp_x - vp_x * factor)
+            x_tr   = int(vp_x + (width - vp_x) * factor)
+            
+            # Sanity clamp coords
+            x_tl = np.clip(x_tl, -width, width // 2)
+            x_tr = np.clip(x_tr, width // 2, 2 * width)
+
+            src    = np.float32([[x_tl, y_top], [x_tr, y_top], [0, height], [width, height]])
+            dst    = np.float32([[0, 0], [width, 0], [0, height], [width, height]])
+            
+            matrix = cv2.getPerspectiveTransform(src, dst)
+            top_dn = cv2.warpPerspective(image, matrix, (width, height))
+            
+            elapsed = int((time.time() - t0) * 1000)
+            logger.info(f"[PERSPECTIVE] Correction applied: {elapsed}ms")
+            return top_dn, matrix
+
+        except Exception as e:
+            logger.error(f"[PERSPECTIVE] Crashed: {e}")
             return image, None
-
-        horizontals, verticals = [], []
-        for line in lines:
-            rho, theta = line[0]
-            if theta < np.pi / 4 or theta > 3 * np.pi / 4:
-                verticals.append((rho, theta))
-            else:
-                horizontals.append((rho, theta))
-
-        if len(verticals) < 2 or len(horizontals) < 2:
-            return image, None
-
-        def intersection(l1, l2):
-            r1, t1 = l1; r2, t2 = l2
-            A = np.array([[np.cos(t1), np.sin(t1)], [np.cos(t2), np.sin(t2)]])
-            b = np.array([[r1], [r2]])
-            if np.abs(np.linalg.det(A)) < 1e-5:
-                return None
-            x0 = np.linalg.solve(A, b)
-            return int(np.round(x0[0][0])), int(np.round(x0[1][0]))
-
-        pts = [
-            intersection(verticals[i], verticals[j])
-            for i in range(len(verticals))
-            for j in range(i + 1, len(verticals))
-        ]
-        pts = [p for p in pts if p is not None]
-        if not pts:
-            return image, None
-
-        vp_x = int(np.median([p[0] for p in pts]))
-        vp_y = int(np.median([p[1] for p in pts]))
-        y_top = max(vp_y + height // 10, height // 3)
-        if y_top >= height * 0.9:
-            return image, None
-
-        factor = (height - y_top) / max(1, height - vp_y)
-        x_tl   = int(vp_x - vp_x * factor)
-        x_tr   = int(vp_x + (width - vp_x) * factor)
-        src    = np.float32([[x_tl, y_top], [x_tr, y_top], [0, height], [width, height]])
-        dst    = np.float32([[0, 0], [width, 0], [0, height], [width, height]])
-        matrix = cv2.getPerspectiveTransform(src, dst)
-        top_dn = cv2.warpPerspective(image, matrix, (width, height))
-        return top_dn, matrix
 
 
 # ─── Smart Detector — main orchestrator ───────────────────────────────────────
@@ -892,6 +1031,7 @@ class SmartDetector:
         self.perspective_corrector = PerspectiveCorrector()
         self.refinement = TabletopRefinement()
         self.table_filter = SmartTableFilter()
+        self.chair_inferer = ChairInferer()
         self._tiler     = None   # lazy — only created for smart/accurate
         self._fastsam   = None
 
@@ -947,25 +1087,49 @@ class SmartDetector:
         # ── Stage 1c: Dark augmentation pass ──────────────────────────────────
         aug_enabled = getattr(settings, 'AI_AUGMENTED_PASS', True)
         if is_dark and aug_enabled and mode != 'fast':
-            logger.info("[DARK] Running brightened augmentation pass")
-            t1         = time.time()
-            brightened = self.preprocessor.make_brightened_variant(img_prep)
-            aug_res    = self.detector.detect(brightened)
-            yolo_results = self._merge_results(yolo_results, aug_res)
+            logger.info("[DARK] Starting augmentation — increasing brightness")
+            t_aug_start = time.time()
+            try:
+                brightened = self.preprocessor.make_brightened_variant(img_prep)
+                logger.info("[DARK] Brightened image ready, running YOLO pass")
+                
+                aug_res = self.detector.detect(brightened)
+                logger.info(f"[DARK] YOLO pass complete: {len(aug_res[0].boxes) if aug_res and aug_res[0].boxes is not None else 0} boxes")
+                
+                yolo_results = self._merge_results(yolo_results, aug_res)
+                logger.info("[DARK] Augmentation results merged")
 
-            # Extra gamma push for very dark scenes (nightclub)
-            mean_lum = float(np.mean(cv2.cvtColor(img_prep, cv2.COLOR_BGR2GRAY)))
-            if mean_lum < 60:   # Very dark — try additional variant
-                gamma_var = self.preprocessor.make_gamma_variant(img_prep, gamma=0.5)
-                gam_res   = self.detector.detect(gamma_var)
-                yolo_results = self._merge_results(yolo_results, gam_res)
-                logger.info("[DARK] Very dark scene — gamma-push pass added")
+                # Extra gamma push ONLY if extremely dark and few results
+                mean_lum = float(np.mean(cv2.cvtColor(img_prep, cv2.COLOR_BGR2GRAY)))
+                current_boxes = len(yolo_results[0].boxes) if yolo_results and yolo_results[0].boxes is not None else 0
+                
+                if mean_lum < 60 and current_boxes < 5:
+                    logger.info(f"[DARK] Extremely dark ({mean_lum:.1f} lum) & low yield ({current_boxes} boxes) — running gamma pass")
+                    gamma_var = self.preprocessor.make_gamma_variant(img_prep, gamma=0.5)
+                    gam_res   = self.detector.detect(gamma_var)
+                    yolo_results = self._merge_results(yolo_results, gam_res)
+                    logger.info("[DARK] Gamma-push pass complete")
+                else:
+                    logger.info(f"[DARK] Skipping gamma pass (lum={mean_lum:.1f}, boxes={current_boxes})")
+            except Exception as e:
+                logger.error(f"[DARK] Augmentation pipeline CRASHED: {e}", exc_info=True)
+            
+            timings['aug'] = round((time.time() - t_aug_start) * 1000)
+            logger.info(f"[PERF] dark_aug_total={timings['aug']}ms")
 
-            timings['aug'] = round((time.time() - t1) * 1000)
-            logger.info(f"[PERF] dark_aug={timings['aug']}ms")
+        # Stage 1e: Indirect detection (Chairs → Tables)
+        if mode in ('smart', 'accurate'):
+            t_chair = time.time()
+            inferred_tables = self.chair_inferer.infer_tables(self._boxes_to_dicts(yolo_results, h, w), h, w)
+            if inferred_tables:
+                # Merge inferred tables into yolo_results
+                yolo_results = self._inject_tile_boxes(yolo_results, inferred_tables)
+            timings['chair_infer'] = round((time.time() - t_chair) * 1000)
 
         # Perspective correction (lightweight)
+        logger.info("[PIPELINE] Running perspective correction")
         warped_image, warp_matrix = self.perspective_corrector.correct_perspective(img_prep)
+        logger.info("[PIPELINE] Perspective correction complete")
 
         # ── Stage 2: Smart geometric filtering ────────────────────────────────
         t1 = time.time()
@@ -1025,6 +1189,8 @@ class SmartDetector:
                 f"[PERF] roi={timings['roi']}ms "
                 f"(refined={n_refined}, skipped={n_skipped})"
             )
+        else:
+            logger.info("[PIPELINE] Skipping ROI refinement (mode=fast or no boxes)")
 
         # ── FastSAM (accurate only) ────────────────────────────────────────────
         sam_masks = None

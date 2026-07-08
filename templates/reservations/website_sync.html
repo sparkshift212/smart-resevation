@@ -4,15 +4,22 @@
 
 {% block top_bar_left %}
     <div class="flex items-center gap-3">
-        <span class="text-xs font-black uppercase tracking-widest text-slate-400">System / Integration</span>
+        <span class="text-xs font-semibold uppercase tracking-widest text-text-secondary">System / Integration</span>
         <span class="text-slate-200">/</span>
-        <h2 class="text-xl font-extrabold tracking-tight">Website Sync</h2>
+        <h2 class="text-xl font-bold tracking-tight">Website Sync</h2>
     </div>
 {% endblock %}
 
 {% block extra_css %}
+    /* Use theme variables for cards */
+    .sync-card { 
+        background: var(--bg-card); 
+        backdrop-filter: blur(12px);
+        border: 1px solid var(--border-col);
+        transition: all 0.3s ease;
+    }
+    
     .bg-primary-gradient { background: linear-gradient(135deg, #1f4ee5 0%, #3e66fb 100%); }
-    .sync-card { background: #ffffff; border: 1px solid rgba(0,0,0,0.05); }
     .key-hidden { letter-spacing: 0.15em; }
 
     /* Toast notification */
@@ -36,7 +43,15 @@
     .spin { animation: spin 0.8s linear infinite; display: inline-block; }
 
     /* Colour swatch */
-    #colour-swatch { transition: background 0.3s ease; }
+    #colour-swatch { 
+        transition: background 0.3s ease; 
+        box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--border-col);
+    }
+    
+    /* Hover effects for cards */
+    .sync-card:hover {
+        border-color: rgba(31, 78, 229, 0.3);
+    }
 {% endblock %}
 
 {% block content %}
@@ -48,65 +63,12 @@
     <!-- ── Toast ────────────────────────────────────────────────────────── -->
     <div id="sync-toast"
          class="hide fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3.5
-                bg-slate-900 text-white text-sm font-bold rounded-2xl shadow-2xl max-w-xs">
+                bg-surface border border-border-color text-text-primary hover:bg-hover-bg text-sm font-bold rounded-xl shadow-soft max-w-xs">
         <span id="toast-icon" class="material-symbols-outlined text-base">check_circle</span>
         <span id="toast-msg">Saved.</span>
     </div>
 
-    <!-- ── Hero: Sync Health & Analytics ───────────────────────────────── -->
-    <div class="grid grid-cols-12 gap-6">
 
-        <!-- Left: Metrics -->
-        <div class="col-span-12 lg:col-span-8 sync-card p-8 rounded-2xl shadow-sm">
-            <div class="flex items-center justify-between mb-8">
-                <div>
-                    <h3 class="text-2xl font-extrabold tracking-tight">Sync Health &amp; Performance</h3>
-                    <p class="text-slate-400 text-sm mt-1">Real-time status of your booking engine API clusters.</p>
-                </div>
-                <div class="flex items-center gap-2 bg-green-50 px-4 py-2 rounded-full border border-green-100">
-                    <span class="w-2 h-2 bg-green-500 rounded-full live-dot"></span>
-                    <span class="text-xs font-black text-green-700 uppercase tracking-widest">OPERATIONAL</span>
-                </div>
-            </div>
-            <div class="grid grid-cols-3 gap-8">
-                <div class="space-y-2">
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Uptime (30d)</p>
-                    <p class="text-4xl font-black text-primary">{{ sync_stats.uptime }}</p>
-                    <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                        <div class="bg-primary h-full rounded-full" style="width:99.98%"></div>
-                    </div>
-                </div>
-                <div class="space-y-2">
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Avg Latency</p>
-                    <p class="text-4xl font-black text-slate-900">{{ sync_stats.avg_latency }}</p>
-                    <p class="text-xs text-green-600 font-bold flex items-center gap-1">
-                        <span class="material-symbols-outlined text-sm">trending_down</span> 12% vs last week
-                    </p>
-                </div>
-                <div class="space-y-2">
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Syncs</p>
-                    <p class="text-4xl font-black text-slate-900">{{ sync_stats.total_syncs }}</p>
-                    <p class="text-xs text-slate-400 font-medium">Last 24 hours</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Right: Cloud card -->
-        <div class="col-span-12 lg:col-span-4 bg-primary-gradient p-8 rounded-2xl text-white relative overflow-hidden group">
-            <div class="relative z-10">
-                <h3 class="text-xl font-extrabold mb-2">Cloud Edge Global</h3>
-                <p class="text-white/80 text-sm mb-6 leading-relaxed">
-                    Your data is served from 24 global nodes for maximum hospitality speed.
-                </p>
-                <button class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-6 py-3 rounded-xl text-sm font-bold transition-all">
-                    View Node Map
-                </button>
-            </div>
-            <span class="material-symbols-outlined absolute -bottom-8 -right-8 text-[180px] opacity-10
-                         group-hover:rotate-12 transition-transform duration-700"
-                  style="font-variation-settings:'FILL' 1;">public</span>
-        </div>
-    </div>
 
     <!-- ── Main Config Grid ─────────────────────────────────────────────── -->
     <div class="grid grid-cols-12 gap-6">
@@ -115,18 +77,18 @@
         <div class="col-span-12 lg:col-span-7 space-y-6">
 
             <!-- API Keys -->
-            <div class="sync-card p-6 rounded-2xl space-y-5">
+            <div class="sync-card p-6 rounded-xl space-y-5">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
+                        <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500">
                             <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">key</span>
                         </div>
-                        <h4 class="text-base font-extrabold">API Access Keys</h4>
+                        <h4 class="text-base font-bold">API Access Keys</h4>
                     </div>
                     <button id="btn-regen-keys"
-                            class="flex items-center gap-1.5 text-xs font-black text-slate-400
+                            class="flex items-center gap-1.5 text-xs font-semibold text-text-secondary
                                    hover:text-primary transition-colors px-3 py-1.5 rounded-lg
-                                   hover:bg-slate-50"
+                                   hover:bg-background"
                             title="Generate new key pair">
                         <span class="material-symbols-outlined text-base">refresh</span>
                         Regenerate
@@ -134,16 +96,16 @@
                 </div>
 
                 <!-- Public Key -->
-                <div class="bg-slate-50 p-4 rounded-xl flex items-center justify-between group">
+                <div class="bg-background p-4 rounded-xl flex items-center justify-between group">
                     <div class="space-y-1 min-w-0">
-                        <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Public Key</label>
+                        <label class="text-xs font-semibold text-text-secondary uppercase tracking-widest">Public Key</label>
                         <code id="public-key-display"
-                              class="text-sm font-mono text-slate-800 break-all">
+                              class="text-sm font-mono text-text-primary break-all">
                             {{ config.public_key|truncatechars:28 }}
                         </code>
                     </div>
                     <button onclick="copyToClipboard('public-key-display', this)"
-                            class="ml-3 p-2 hover:bg-white rounded-lg transition-colors text-primary
+                            class="ml-3 p-2 hover:bg-surface rounded-lg transition-colors text-primary
                                    opacity-0 group-hover:opacity-100 shrink-0"
                             title="Copy public key">
                         <span class="material-symbols-outlined text-lg">content_copy</span>
@@ -151,12 +113,12 @@
                 </div>
 
                 <!-- Secret Key -->
-                <div class="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl
+                <div class="bg-background border-2 border-dashed border-border-color p-4 rounded-xl
                              flex items-center justify-between group">
                     <div class="space-y-1 min-w-0">
-                        <label class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Secret Key</label>
+                        <label class="text-xs font-semibold text-text-secondary uppercase tracking-widest">Secret Key</label>
                         <code id="secret-key-display"
-                              class="text-sm font-mono text-slate-800 key-hidden">
+                              class="text-sm font-mono text-text-primary key-hidden">
                             {{ secret_masked }}
                         </code>
                     </div>
@@ -167,7 +129,7 @@
                             Reveal
                         </button>
                         <button onclick="copyToClipboard('secret-key-display', this)"
-                                class="p-2 hover:bg-white rounded-lg transition-colors text-primary"
+                                class="p-2 hover:bg-surface rounded-lg transition-colors text-primary"
                                 title="Copy secret key">
                             <span class="material-symbols-outlined text-lg">content_copy</span>
                         </button>
@@ -176,30 +138,30 @@
             </div>
 
             <!-- Webhook Config -->
-            <div class="sync-card p-6 rounded-2xl space-y-5">
+            <div class="sync-card p-6 rounded-xl space-y-5">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
+                        <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500">
                             <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">webhook</span>
                         </div>
-                        <h4 class="text-base font-extrabold">Webhook Endpoint</h4>
+                        <h4 class="text-base font-bold">Webhook Endpoint</h4>
                     </div>
                 </div>
 
                 <!-- Payload URL -->
                 <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payload URL</label>
+                    <label class="text-xs font-semibold text-text-secondary uppercase tracking-widest">Payload URL</label>
                     <div class="flex gap-2">
                         <input id="webhook-url-input"
                                type="url"
                                name="webhook_url"
                                value="{{ config.webhook_url }}"
                                placeholder="https://your-site.com/webhooks/receiver"
-                               class="flex-1 bg-slate-50 border-none rounded-xl text-sm font-mono
+                               class="flex-1 bg-background border-none rounded-xl text-sm font-mono
                                       py-3 px-4 focus:ring-2 focus:ring-primary/20
-                                      placeholder:text-slate-300"/>
+                                      placeholder:text-gray-400"/>
                         <button id="btn-test-webhook"
-                                class="bg-slate-100 hover:bg-slate-200 px-5 rounded-xl font-bold
+                                class="bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 px-5 rounded-xl font-bold
                                        text-sm transition-colors flex items-center gap-2">
                             <span id="test-icon" class="material-symbols-outlined text-base">send</span>
                             <span id="test-label">Test</span>
@@ -210,8 +172,8 @@
                 </div>
 
                 <!-- Trigger Events -->
-                <div class="pt-4 border-t border-slate-100">
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">
+                <div class="pt-4 border-t border-border-color">
+                    <p class="text-xs font-semibold text-text-secondary uppercase tracking-widest mb-4">
                         Trigger Events
                     </p>
                     <div class="grid grid-cols-2 gap-3">
@@ -224,23 +186,23 @@
 
                 <!-- Webhook log -->
                 {% if recent_deliveries %}
-                <div class="pt-4 border-t border-slate-100">
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">
+                <div class="pt-4 border-t border-border-color">
+                    <p class="text-xs font-semibold text-text-secondary uppercase tracking-widest mb-3">
                         Recent Deliveries
                     </p>
                     <div class="space-y-2">
                         {% for d in recent_deliveries %}
                         <div class="flex items-center justify-between text-xs px-3 py-2
-                                    bg-slate-50 rounded-lg">
-                            <span class="font-mono text-slate-600">{{ d.event_type }}</span>
+                                    bg-background rounded-lg">
+                            <span class="font-mono text-text-secondary">{{ d.event_type }}</span>
                             <div class="flex items-center gap-3">
                                 {% if d.result == 'success' %}
                                     <span class="text-green-600 font-bold">{{ d.status_code }}</span>
-                                    <span class="text-slate-400">{{ d.latency_ms }}ms</span>
+                                    <span class="text-text-secondary">{{ d.latency_ms }}ms</span>
                                 {% else %}
                                     <span class="text-red-500 font-bold">{{ d.result }}</span>
                                 {% endif %}
-                                <span class="text-slate-300">{{ d.sent_at|timesince }} ago</span>
+                                <span class="text-gray-400">{{ d.sent_at|timesince }} ago</span>
                             </div>
                         </div>
                         {% endfor %}
@@ -253,39 +215,120 @@
         <!-- ── Right: Branding + Preview ──────────────────────────────── -->
         <div class="col-span-12 lg:col-span-5 space-y-6">
 
-            <!-- Branding -->
-            <div class="sync-card p-6 rounded-2xl space-y-5">
+            <!-- Widget Embed Code -->
+            <div class="sync-card p-6 rounded-xl space-y-5 bg-slate-900 text-white">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-primary">
-                        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">palette</span>
+                    <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500">
+                        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">code</span>
                     </div>
-                    <h4 class="text-base font-extrabold">Client Branding</h4>
+                    <h4 class="text-base font-bold">Widget Embed Code</h4>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed">
+                    Copy and paste this snippet into your website's HTML where you want the booking engine to appear.
+                </p>
+                
+                <div class="relative group">
+                    <pre id="embed-code-display" class="bg-black/50 p-4 rounded-xl text-[10px] font-mono text-blue-300 overflow-x-auto no-scrollbar border border-white/5 line-clamp-6">&lt;div id="smart-reserve-widget"&gt;&lt;/div&gt;
+&lt;script 
+    src="{{ request.scheme }}://{{ request.get_host }}/booking-widget.js" 
+    data-api-key="{{ config.public_key }}"
+    data-container="#smart-reserve-widget"&gt;
+&lt;/script&gt;</pre>
+                    <button onclick="copyToClipboard('embed-code-display', this)" 
+                            class="absolute top-3 right-3 p-2 bg-white/10 hover:bg-white/20 rounded-lg transition-all text-white opacity-0 group-hover:opacity-100">
+                        <span class="material-symbols-outlined text-sm">content_copy</span>
+                    </button>
+                </div>
+                
+                <div class="flex items-center gap-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                    <span class="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse"></span>
+                    CDN Edge v1.0.4 Active
+                </div>
+            </div>
+
+            <!-- Branding -->
+            <div class="sync-card p-6 rounded-xl space-y-5">
+                <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500">
+                            <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">palette</span>
+                        </div>
+                    <h4 class="text-base font-bold">Client Branding</h4>
                 </div>
 
-                <!-- Accent Colour -->
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-bold text-slate-800">Accent Color</p>
-                        <p class="text-xs text-slate-400">Used for buttons and links</p>
+                <!-- Branding Controls -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Accent Color -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Primary Color</label>
+                        <div class="flex items-center gap-2 bg-background border border-border-color p-1.5 pr-3 rounded-xl">
+                            <label class="cursor-pointer">
+                                <input type="color" id="accent-color-native" value="{{ config.accent_color }}" class="sr-only"/>
+                                <div id="colour-swatch" class="w-8 h-8 rounded-lg shadow-inner" style="background:{{ config.accent_color }}"></div>
+                            </label>
+                            <span id="accent-hex-display" class="text-xs font-mono text-text-secondary">{{ config.accent_color }}</span>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 p-1.5 pr-3 rounded-full">
-                        <label class="cursor-pointer" title="Pick colour">
-                            <input type="color" id="accent-color-native"
-                                   value="{{ config.accent_color }}"
-                                   class="sr-only"/>
-                            <div id="colour-swatch"
-                                 class="w-8 h-8 rounded-full shadow-inner cursor-pointer"
-                                 style="background:{{ config.accent_color }}"></div>
-                        </label>
-                        <span id="accent-hex-display" class="text-xs font-mono text-slate-600">
-                            {{ config.accent_color }}
-                        </span>
+                    <!-- Background Color -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Background</label>
+                        <div class="flex items-center gap-2 bg-background border border-border-color p-1.5 pr-3 rounded-xl">
+                            <label class="cursor-pointer">
+                                <input type="color" id="background-color-native" value="{{ config.background_color }}" class="sr-only"/>
+                                <div id="background-swatch" class="w-8 h-8 rounded-lg shadow-inner" style="background:{{ config.background_color }}"></div>
+                            </label>
+                            <span id="background-hex-display" class="text-xs font-mono text-text-secondary">{{ config.background_color }}</span>
+                        </div>
+                    </div>
+                    <!-- Card Color -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Card Color</label>
+                        <div class="flex items-center gap-2 bg-background border border-border-color p-1.5 pr-3 rounded-xl">
+                            <label class="cursor-pointer">
+                                <input type="color" id="card-color-native" value="#ffffff" class="sr-only"/> <!-- Default to white for picker if rgba, JS will handle conversion -->
+                                <div id="card-swatch" class="w-8 h-8 rounded-lg shadow-inner" style="background:{{ config.card_color }}"></div>
+                            </label>
+                            <span id="card-hex-display" class="text-xs font-mono text-text-secondary">Custom</span>
+                        </div>
+                    </div>
+                    <!-- Text Color -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Text Color</label>
+                        <div class="flex items-center gap-2 bg-background border border-border-color p-1.5 pr-3 rounded-xl">
+                            <label class="cursor-pointer">
+                                <input type="color" id="text-color-native" value="{{ config.text_color }}" class="sr-only"/>
+                                <div id="text-swatch" class="w-8 h-8 rounded-lg shadow-inner" style="background:{{ config.text_color }}"></div>
+                            </label>
+                            <span id="text-hex-display" class="text-xs font-mono text-text-secondary">{{ config.text_color }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Font Selector -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Font Family</label>
+                        <select id="font-family-selector" class="w-full bg-background border-none rounded-xl text-xs font-bold py-3 px-4 focus:ring-2 focus:ring-primary/20">
+                            <option value="Montserrat" {% if config.font_family == 'Montserrat' %}selected{% endif %}>Montserrat</option>
+                            <option value="Inter" {% if config.font_family == 'Inter' %}selected{% endif %}>Inter</option>
+                            <option value="Poppins" {% if config.font_family == 'Poppins' %}selected{% endif %}>Poppins</option>
+                            <option value="Playfair Display" {% if config.font_family == 'Playfair Display' %}selected{% endif %}>Playfair Display</option>
+                            <option value="Roboto" {% if config.font_family == 'Roboto' %}selected{% endif %}>Roboto</option>
+                        </select>
+                    </div>
+                    <!-- Button Style -->
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Button Style</label>
+                        <select id="button-style-selector" class="w-full bg-background border-none rounded-xl text-xs font-bold py-3 px-4 focus:ring-2 focus:ring-primary/20">
+                            <option value="32px" {% if config.button_radius == '32px' %}selected{% endif %}>Rounded</option>
+                            <option value="12px" {% if config.button_radius == '12px' %}selected{% endif %}>Soft Rounded</option>
+                            <option value="0px" {% if config.button_radius == '0px' %}selected{% endif %}>Square</option>
+                        </select>
                     </div>
                 </div>
 
                 <!-- Venue Name -->
                 <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <label class="text-xs font-semibold text-text-secondary uppercase tracking-widest">
                         Venue Name (booking widget)
                     </label>
                     <input type="text"
@@ -293,19 +336,19 @@
                            name="venue_name"
                            value="{{ config.venue_name }}"
                            placeholder="The Curator"
-                           class="w-full bg-slate-50 border-none rounded-xl text-sm font-bold
+                           class="w-full bg-background border-none rounded-xl text-sm font-bold
                                   py-3 px-4 focus:ring-2 focus:ring-primary/20
-                                  placeholder:text-slate-300"/>
+                                  placeholder:text-gray-400"/>
                 </div>
 
                 <!-- Logo Upload -->
                 <div class="space-y-2">
-                    <p class="text-sm font-bold text-slate-800">Brand Logo</p>
+                    <p class="text-sm font-bold text-text-primary">Brand Logo</p>
                     <label id="logo-drop-zone"
                            for="logo-file-input"
-                           class="h-28 rounded-xl border-2 border-dashed border-slate-200
-                                  flex flex-col items-center justify-center text-slate-400
-                                  hover:bg-slate-50 hover:border-primary/30 transition-all
+                           class="h-28 rounded-xl border-2 border-dashed border-border-color
+                                  flex flex-col items-center justify-center text-text-secondary
+                                  hover:bg-background hover:border-primary/30 transition-all
                                   cursor-pointer group">
                         {% if config.brand_logo %}
                             <img src="{{ config.brand_logo.url }}"
@@ -315,7 +358,7 @@
                             <span class="material-symbols-outlined text-3xl mb-1
                                          group-hover:scale-110 transition-transform">cloud_upload</span>
                             <p class="text-xs font-medium">Drop SVG or PNG (Max 2 MB)</p>
-                            <p class="text-[10px] text-slate-300 mt-0.5">or click to browse</p>
+                            <p class="text-xs text-gray-400 mt-0.5">or click to browse</p>
                         {% endif %}
                     </label>
                     <input id="logo-file-input" type="file" accept="image/png,image/svg+xml,image/jpeg"
@@ -324,49 +367,39 @@
             </div>
 
             <!-- Live Mobile Preview -->
-            <div class="sync-card p-6 rounded-2xl">
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-5 text-center">
-                    Mobile Booking Preview
+            <div class="sync-card p-6 rounded-xl">
+                <p class="text-xs font-semibold text-text-secondary uppercase tracking-widest mb-5 text-center">
+                    Live Widget Preview
                 </p>
-                <div class="relative mx-auto w-60 h-[400px] bg-black rounded-[38px]
-                             border-[6px] border-slate-800 shadow-2xl overflow-hidden">
+                <div class="relative mx-auto w-64 h-[500px] bg-black rounded-[32px]
+                             border-[8px] border-slate-800 shadow-2xl overflow-hidden ring-1 ring-slate-700">
                     <!-- Notch -->
-                    <div class="absolute top-0 left-1/2 -translate-x-1/2 w-28 h-5
-                                bg-slate-900 rounded-b-2xl z-20"></div>
-                    <!-- Phone content -->
-                    <div class="relative w-full h-full bg-white overflow-y-auto">
-                        <!-- Hero image placeholder -->
-                        <div class="h-28 w-full bg-gradient-to-br from-primary to-blue-400
-                                    flex items-end px-4 pb-3 relative">
-                            <p id="preview-venue-name"
-                               class="text-white font-extrabold text-base leading-tight">
-                                {{ config.venue_name|default:"The Curator" }}
-                            </p>
-                        </div>
-                        <!-- Booking widget skeleton -->
-                        <div class="p-4 space-y-4">
-                            <div class="space-y-1.5">
-                                <div class="h-2 w-14 bg-slate-100 rounded-full"></div>
-                                <div class="h-3 w-32 bg-slate-50 rounded-full"></div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div class="h-9 bg-slate-50 rounded-lg"></div>
-                                <div class="h-9 bg-slate-50 rounded-lg"></div>
-                            </div>
-                            <div class="pt-2">
-                                <div id="preview-cta"
-                                     class="w-full py-3 rounded-xl text-white text-center
-                                            text-[11px] font-bold shadow-lg"
-                                     style="background: {{ config.accent_color }}">
-                                    Reserve Table
-                                </div>
-                            </div>
-                            <div class="space-y-1.5 opacity-20">
-                                <div class="h-2.5 w-full bg-slate-100 rounded-full"></div>
-                                <div class="h-2.5 w-3/4 bg-slate-100 rounded-full"></div>
-                            </div>
+                    <div class="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-6
+                                bg-slate-800 rounded-b-2xl z-30 flex items-center justify-center">
+                        <div class="w-10 h-1 bg-slate-700 rounded-full"></div>
+                    </div>
+                    
+                    <!-- Real Widget Container -->
+                    <div class="relative w-full h-full bg-white overflow-hidden">
+                        <div id="preview-widget-container" class="w-full h-full">
+                            <!-- We use an iframe to host the widget so it doesn't conflict with the dashboard's CSS -->
+                            <iframe 
+                                id="widget-iframe-preview"
+                                src="about:blank"
+                                class="w-full h-full border-none"
+                                title="Booking Widget Preview"
+                            ></iframe>
                         </div>
                     </div>
+                </div>
+                <div class="mt-6 p-4 bg-blue-500/5 border border-blue-500/20 rounded-xl">
+                    <p class="text-[10px] font-bold text-blue-700 uppercase tracking-widest flex items-center gap-2">
+                        <span class="material-symbols-outlined text-sm">info</span>
+                        Interactive Preview
+                    </p>
+                    <p class="text-xs text-blue-600/80 mt-1 leading-relaxed">
+                        This preview loads your <strong>actual</strong> booking engine. Changes to layouts or tables will appear here instantly.
+                    </p>
                 </div>
             </div>
         </div>
@@ -374,15 +407,9 @@
 
     <!-- ── Footer Actions ───────────────────────────────────────────────── -->
     <div class="flex flex-col sm:flex-row items-center justify-between pt-6
-                border-t border-slate-100 gap-4">
-        <div class="flex items-center gap-6 text-xs text-slate-400">
-            <span class="flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-base">history</span>
-                {% if config.updated_at %}
-                    Last saved {{ config.updated_at|timesince }} ago
-                {% else %}
-                    Never saved
-                {% endif %}
+                border-t border-border-color gap-4">
+            <span class="flex items-center gap-1.5 opacity-0">
+                <!-- Removed Last saved info as per request -->
             </span>
             <span class="flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-base text-green-500">verified</span>
@@ -391,8 +418,8 @@
         </div>
         <div class="flex items-center gap-3">
             <button id="btn-discard"
-                    class="px-6 py-3 text-sm font-bold text-slate-500
-                           hover:bg-slate-50 rounded-xl transition-all border border-slate-100">
+                    class="px-6 py-3 text-sm font-bold text-text-secondary
+                           hover:bg-background rounded-xl transition-all border border-border-color">
                 Discard Changes
             </button>
             <button id="btn-save"
@@ -416,6 +443,22 @@
 
   // ── CSRF helpers ─────────────────────────────────────────────────────────
   const csrfToken = () => document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+  // ── Copy to clipboard ──────────────────────────────────────────────────
+  window.copyToClipboard = function(id, btn) {
+    const text = document.getElementById(id).innerText;
+    navigator.clipboard.writeText(text).then(() => {
+        const icon = btn.querySelector('.material-symbols-outlined');
+        const oldIcon = icon.innerText;
+        icon.innerText = 'check';
+        btn.classList.add('bg-emerald-500/20', 'text-emerald-400');
+        setTimeout(() => {
+            icon.innerText = oldIcon;
+            btn.classList.remove('bg-emerald-500/20', 'text-emerald-400');
+        }, 2000);
+        toast('Copied to clipboard');
+    });
+  }
 
   async function post(url, data) {
     const isForm = data instanceof FormData;
@@ -498,7 +541,7 @@
   const btnRegen = document.getElementById('btn-regen-keys');
   if (btnRegen) {
     btnRegen.addEventListener('click', async () => {
-      if (!confirm('Generate a new API key pair? Your existing integrations will need updating.')) return;
+      if (!(await showConfirm('Generate a new API key pair? Your existing integrations will need updating.'))) return;
       btnRegen.disabled = true;
       try {
         const data = await post('{% url "sync_regenerate_keys" %}', {});
@@ -560,21 +603,65 @@
     });
   }
 
-  // ── Live colour preview ──────────────────────────────────────────────────
-  const colourInput = document.getElementById('accent-color-native');
-  const swatch      = document.getElementById('colour-swatch');
-  const hexDisplay  = document.getElementById('accent-hex-display');
-  const previewCta  = document.getElementById('preview-cta');
+  // ── Live Customization Preview ──────────────────────────────────────────
+  const colorMappings = [
+    { input: 'accent-color-native', swatch: 'colour-swatch', display: 'accent-hex-display', var: '--primary' },
+    { input: 'background-color-native', swatch: 'background-swatch', display: 'background-hex-display', var: '--background' },
+    { input: 'card-color-native', swatch: 'card-swatch', display: 'card-hex-display', var: '--card', isRgba: true },
+    { input: 'text-color-native', swatch: 'text-swatch', display: 'text-hex-display', var: '--text' }
+  ];
 
-  if (colourInput) {
-    colourInput.addEventListener('input', () => {
-      const hex = colourInput.value;
-      swatch.style.background   = hex;
-      hexDisplay.textContent    = hex.toUpperCase();
-      if (previewCta) previewCta.style.background = hex;
-    });
-    swatch.addEventListener('click', () => colourInput.click());
+  function hexToRgba(hex, alpha = 0.03) {
+    let r = 0, g = 0, b = 0;
+    if (hex.length == 4) {
+      r = "0x" + hex[1] + hex[1];
+      g = "0x" + hex[2] + hex[2];
+      b = "0x" + hex[3] + hex[3];
+    } else if (hex.length == 7) {
+      r = "0x" + hex[1] + hex[2];
+      g = "0x" + hex[3] + hex[4];
+      b = "0x" + hex[5] + hex[6];
+    }
+    return `rgba(${+r}, ${+g}, ${+b}, ${alpha})`;
   }
+
+  function updateIframeStyles() {
+    const iframe = document.getElementById('widget-iframe-preview');
+    if (!iframe || !iframe.contentDocument) return;
+    const root = iframe.contentDocument.querySelector('.sr-widget-root');
+    if (!root) return;
+
+    root.style.setProperty('--sr-primary', document.getElementById('accent-color-native').value);
+    root.style.setProperty('--sr-background', document.getElementById('background-color-native').value);
+    
+    let cardHex = document.getElementById('card-color-native').value;
+    root.style.setProperty('--sr-card', hexToRgba(cardHex, 0.05));
+    
+    root.style.setProperty('--sr-text', document.getElementById('text-color-native').value);
+    root.style.setProperty('--sr-font', document.getElementById('font-family-selector').value);
+    root.style.setProperty('--sr-radius', document.getElementById('button-style-selector').value);
+  }
+
+  colorMappings.forEach(m => {
+    const input = document.getElementById(m.input);
+    const swatch = document.getElementById(m.swatch);
+    const display = document.getElementById(m.display);
+    
+    if (input) {
+      input.addEventListener('input', () => {
+        const val = input.value;
+        swatch.style.background = m.isRgba ? hexToRgba(val, 0.08) : val;
+        if (display) display.textContent = val.toUpperCase();
+        updateIframeStyles();
+      });
+      swatch.addEventListener('click', () => input.click());
+    }
+  });
+
+  ['font-family-selector', 'button-style-selector'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', updateIframeStyles);
+  });
 
   // ── Live venue name preview ──────────────────────────────────────────────
   const venueInput   = document.getElementById('venue-name-input');
@@ -602,11 +689,74 @@
     });
   }
 
+  // ── Widget Iframe Preview ──────────────────────────────────────────────
+  const iframe = document.getElementById('widget-iframe-preview');
+  if (iframe) {
+    const updatePreview = () => {
+      const apiKey = "{{ config.public_key }}";
+      const baseUrl = "{{ request.scheme }}://{{ request.get_host }}";
+      const widgetJsUrl = `${baseUrl}/booking-widget.js?api_key=${apiKey}&v=${Date.now()}`;
+      
+      const html = `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+            <style>
+              :root {
+                --sr-primary: ${document.getElementById('accent-color-native').value};
+                --sr-background: ${document.getElementById('background-color-native').value};
+                --sr-card: ${hexToRgba(document.getElementById('card-color-native').value, 0.08)};
+                --sr-text: ${document.getElementById('text-color-native').value};
+                --sr-font: ${document.getElementById('font-family-selector').value};
+                --sr-radius: ${document.getElementById('button-style-selector').value};
+              }
+              body { margin: 0; padding: 0; background: var(--sr-background); overflow-x: hidden; font-family: var(--sr-font), sans-serif; }
+              #smart-reserve-widget { width: 100%; min-height: 100vh; }
+              /* Override widget styles with variables if needed, or rely on JS injection */
+              .sr-widget-root { 
+                 --sr-primary: var(--sr-primary) !important;
+                 --sr-background: var(--sr-background) !important;
+                 --sr-card: var(--sr-card) !important;
+                 --sr-text: var(--sr-text) !important;
+                 --sr-font: var(--sr-font) !important;
+                 --sr-radius: var(--sr-radius) !important;
+              }
+              /* Custom scrollbar for preview */
+              ::-webkit-scrollbar { width: 4px; }
+              ::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+            </style>
+          </head>
+          <body>
+            <div id="smart-reserve-widget"></div>
+            <script 
+              src="${widgetJsUrl}" 
+              data-api-key="${apiKey}"
+              data-container="#smart-reserve-widget">
+            <\/script>
+          </body>
+        </html>
+      `;
+      iframe.srcdoc = html;
+    };
+    updatePreview();
+    window.refreshWidgetPreview = updatePreview;
+  }
+
   // ── Collect form state ────────────────────────────────────────────────────
   function collectConfig() {
     const fd = new FormData();
     fd.append('webhook_url', document.getElementById('webhook-url-input')?.value || '');
     fd.append('accent_color', document.getElementById('accent-color-native')?.value || '');
+    fd.append('background_color', document.getElementById('background-color-native')?.value || '');
+    
+    let cardHex = document.getElementById('card-color-native')?.value || '#ffffff';
+    fd.append('card_color', hexToRgba(cardHex, 0.05));
+    
+    fd.append('text_color', document.getElementById('text-color-native')?.value || '');
+    fd.append('font_family', document.getElementById('font-family-selector')?.value || '');
+    fd.append('button_radius', document.getElementById('button-style-selector')?.value || '');
     fd.append('venue_name', document.getElementById('venue-name-input')?.value || '');
 
     // Trigger toggles
@@ -631,6 +781,7 @@
         const data = await post('{% url "sync_save" %}', collectConfig());
         if (data.success) {
           toast(data.message || 'Configuration saved.');
+          if (window.refreshWidgetPreview) window.refreshWidgetPreview();
         } else {
           toast(data.error || 'Save failed', false);
         }
@@ -645,8 +796,8 @@
   // ── Discard Changes ───────────────────────────────────────────────────────
   const btnDiscard = document.getElementById('btn-discard');
   if (btnDiscard) {
-    btnDiscard.addEventListener('click', () => {
-      if (confirm('Discard all unsaved changes?')) {
+    btnDiscard.addEventListener('click', async () => {
+      if (await showConfirm('Discard all unsaved changes?')) {
         window.location.reload();
       }
     });

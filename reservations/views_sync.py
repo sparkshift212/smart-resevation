@@ -90,8 +90,33 @@ def save_sync_config(request):
         accent = data.get('accent_color', '').strip()
         if accent:
             if not accent.startswith('#') or len(accent) not in (4, 7):
-                return JsonResponse({'success': False, 'error': 'Invalid hex colour'}, status=400)
+                return JsonResponse({'success': False, 'error': 'Invalid accent color'}, status=400)
             config.accent_color = accent
+
+        bg_color = data.get('background_color', '').strip()
+        if bg_color:
+            if not bg_color.startswith('#') or len(bg_color) not in (4, 7):
+                return JsonResponse({'success': False, 'error': 'Invalid background color'}, status=400)
+            config.background_color = bg_color
+
+        card_color = data.get('card_color', '').strip()
+        if card_color:
+            # Could be hex or rgba
+            config.card_color = card_color
+
+        text_color = data.get('text_color', '').strip()
+        if text_color:
+            if not text_color.startswith('#') or len(text_color) not in (4, 7):
+                return JsonResponse({'success': False, 'error': 'Invalid text color'}, status=400)
+            config.text_color = text_color
+
+        font_family = data.get('font_family', '').strip()
+        if font_family:
+            config.font_family = font_family
+
+        button_radius = data.get('button_radius', '').strip()
+        if button_radius:
+            config.button_radius = button_radius
 
         venue = data.get('venue_name', '').strip()
         if venue:
@@ -108,7 +133,18 @@ def save_sync_config(request):
             config.brand_logo = logo_file
 
         config.save()
-        logger.info(f"[SYNC] Config saved by {request.user if request.user.is_authenticated else 'anonymous'}")
+        
+        # ── Sync with Venue model ─────────────────────────────────────────────
+        from .models import Venue
+        v = Venue.objects.first()
+        if v:
+            v.name = config.venue_name or v.name
+            v.accent_color = config.accent_color
+            if config.brand_logo:
+                v.brand_logo = config.brand_logo
+            v.save()
+            
+        logger.info(f"[SYNC] Config saved and synced with Venue")
 
         return JsonResponse({
             'success':    True,
@@ -238,7 +274,16 @@ def regenerate_keys(request):
     config.secret_key    = f"sk_live_{uuid.uuid4().hex[:32]}"
     config.webhook_secret = uuid.uuid4().hex
     config.save()
-    logger.info(f"[SYNC] API keys regenerated")
+
+    # ── Sync with Venue model ─────────────────────────────────────────────
+    from .models import Venue
+    v = Venue.objects.first()
+    if v:
+        v.public_key = config.public_key
+        v.secret_key = config.secret_key
+        v.save()
+
+    logger.info(f"[SYNC] API keys regenerated and synced with Venue")
     return JsonResponse({
         'success':    True,
         'public_key': config.public_key,

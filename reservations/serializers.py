@@ -9,19 +9,68 @@ Design decisions:
 
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Layout, Table, Client, Reservation
+from .models import Layout, Table, Client, Reservation, Pack, PackCategory, Category, Blueprint, Product, ProductCategory
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Blueprint
+# ─────────────────────────────────────────────────────────────────────────────
+class BlueprintSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source='layout.name', read_only=True)
+    image = serializers.ImageField(source='layout.image', read_only=True)
+    is_active = serializers.BooleanField(source='layout.is_active', read_only=True)
+    table_count = serializers.SerializerMethodField()
+    tables_count = serializers.SerializerMethodField()
+    
+    tables = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Blueprint
+        fields = ['id', 'layout', 'name', 'image', 'is_active', 'table_count', 'tables_count', 'tables']
+
+    def get_table_count(self, obj):
+        return obj.layout.tables.count()
+
+    def get_tables_count(self, obj):
+        return self.get_table_count(obj)
+
+    def get_tables(self, obj):
+        from .serializers import TableWithPacksSerializer
+        return TableWithPacksSerializer(obj.layout.tables.all(), many=True).data
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Layout
 # ─────────────────────────────────────────────────────────────────────────────
 class LayoutSerializer(serializers.ModelSerializer):
-    table_count = serializers.IntegerField(source='tables.count', read_only=True)
+    table_count = serializers.SerializerMethodField()
+    tables_count = serializers.SerializerMethodField()
+    tables = serializers.SerializerMethodField()
 
     class Meta:
         model = Layout
-        fields = ['id', 'name', 'image', 'is_active', 'table_count', 'created_at']
+        fields = ['id', 'name', 'image', 'is_active', 'table_count', 'tables_count', 'tables', 'created_at']
         read_only_fields = ['created_at']
+
+    def get_table_count(self, obj):
+        # Use len() to prevent N+1 queries if prefetched
+        return len(obj.tables.all())
+
+    def get_tables_count(self, obj):
+        return self.get_table_count(obj)
+
+    def get_tables(self, obj):
+        from .serializers import TableWithPacksSerializer
+        return TableWithPacksSerializer(obj.tables.all(), many=True).data
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Category
+# ─────────────────────────────────────────────────────────────────────────────
+class CategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Category
+        fields = ['id', 'name', 'description']
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -34,7 +83,8 @@ class TableSerializer(serializers.ModelSerializer):
         model = Table
         fields = [
             'id', 'layout', 'layout_name', 'label', 'seats',
-            'shape', 'status', 'pos_x', 'pos_y', 'width', 'height'
+            'shape', 'status', 'pos_x', 'pos_y', 'width', 'height',
+            'category', 'packs', 'products', 'confidence'
         ]
 
     def validate_seats(self, value):
@@ -53,7 +103,7 @@ class TableSerializer(serializers.ModelSerializer):
 class TablePositionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Table
-        fields = ['id', 'pos_x', 'pos_y', 'width', 'height', 'label', 'seats', 'shape']
+        fields = ['id', 'pos_x', 'pos_y', 'width', 'height', 'label', 'seats', 'shape', 'confidence']
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -75,13 +125,15 @@ class ReservationReadSerializer(serializers.ModelSerializer):
     source_display = serializers.CharField(source='get_source_display', read_only=True)
     integration_source_name = serializers.CharField(source='integration_source.name', read_only=True)
 
+    pack_name = serializers.CharField(source='pack.name', read_only=True)
+
     class Meta:
         model = Reservation
         fields = [
             'id', 'client', 'table', 'date', 'start_time', 'party_size',
             'status', 'status_display', 'source', 'source_display',
-            'special_requests', 'external_id', 'integration_source_name',
-            'created_at', 'updated_at'
+            'special_requests', 'total_price', 'external_id', 'integration_source_name',
+            'pack', 'pack_name', 'products', 'created_at', 'updated_at'
         ]
 
 
@@ -90,7 +142,7 @@ class ReservationWriteSerializer(serializers.ModelSerializer):
         model = Reservation
         fields = [
             'client', 'table', 'date', 'start_time', 'party_size',
-            'status', 'source', 'special_requests', 'external_id'
+            'status', 'source', 'special_requests', 'external_id', 'pack', 'products'
         ]
 
     def validate_date(self, value):
@@ -99,20 +151,37 @@ class ReservationWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        table, date, time = data.get('table'), data.get('date'), data.get('start_time')
-        size = data.get('party_size')
+        table = data.get('table') or (self.instance.table if self.instance else None)
+        date = data.get('date') or (self.instance.date if self.instance else None)
+        time = data.get('start_time') or (self.instance.start_time if self.instance else None)
+        size = data.get('party_size') or (self.instance.party_size if self.instance else None)
+        status_val = data.get('status') or (self.instance.status if self.instance else 'pending')
+
+        errors = {}
 
         if table and size and size > table.seats:
-            raise serializers.ValidationError(f"Size {size} exceeds table capacity {table.seats}.")
+            errors['party_size'] = f"Size {size} exceeds table capacity {table.seats}."
 
-        if table and date and time:
+        if table and date and time and status_val in ['pending', 'confirmed', 'seated']:
+            # Overlap detection
             conflict = Reservation.objects.filter(
                 table=table, date=date, start_time=time,
                 status__in=['pending', 'confirmed', 'seated']
             )
-            if self.instance: conflict = conflict.exclude(pk=self.instance.pk)
+            if self.instance: 
+                conflict = conflict.exclude(pk=self.instance.pk)
+                
             if conflict.exists():
-                raise serializers.ValidationError(f"Table {table.label} is already booked.")
+                errors['table'] = f"Table {table.label} is already booked at this time."
+
+        # Pack Availability Validation
+        pack = data.get('pack') or (self.instance.pack if self.instance else None)
+        if table and pack:
+            if not table.packs.filter(id=pack.id).exists():
+                errors['pack'] = f"Pack '{pack.name}' is not available for Table {table.label}."
+
+        if errors:
+            raise serializers.ValidationError(errors)
 
         return data
 
@@ -155,3 +224,103 @@ class IngestSerializer(serializers.Serializer):
 class StatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Reservation.Status.choices)
 
+
+# ─── Product Serializers ──────────────────────────────────────────────────────
+
+class ProductSerializer(serializers.ModelSerializer):
+    category_id = serializers.PrimaryKeyRelatedField(
+        queryset=ProductCategory.objects.all(), 
+        source='category',
+        error_messages={'required': 'Please select a category.', 'null': 'Please select a category.'}
+    )
+    category_name = serializers.CharField(source='category.name', read_only=True)
+
+    class Meta:
+        model = Product
+        fields = ['id', 'name', 'price', 'category_name', 'category_id', 'is_active', 'description', 'image']
+
+class ProductCategorySerializer(serializers.ModelSerializer):
+    products = ProductSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ProductCategory
+        fields = ['id', 'name', 'description', 'products']
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Packs & Add-ons
+# ─────────────────────────────────────────────────────────────────────────────
+
+class PackCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PackCategory
+        fields = ['id', 'name', 'description']
+
+class PackSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source='category.name', read_only=True)
+
+    # Fix #4: Guard the layout→Blueprint→Layout name chain so a NULL layout
+    # (after Blueprint deletion) returns None rather than raising AttributeError.
+    layout_name = serializers.SerializerMethodField()
+    badge_display = serializers.CharField(source='get_badge_display', read_only=True)
+
+    class Meta:
+        model = Pack
+        fields = [
+            'id', 'category', 'category_name', 'layout', 'layout_name', 'name', 'description',
+            'price', 'image', 'badge', 'badge_display', 'is_active',
+            # Fix #15: Removed 'items' — the dead self-M2M is no longer in the model.
+            'tables', 'products', 'bookings_count', 'revenue_generated', 'created_at', 'max_product_selection'
+        ]
+
+    def get_layout_name(self, obj):
+        """Safe access: Blueprint(obj.layout) → Layout(blueprint.layout) → name."""
+        try:
+            return obj.layout.layout.name
+        except AttributeError:
+            return None
+
+    # Fix #2: Enforce max_product_selection at the API level.
+    # This prevents a crafted POST/PATCH from attaching more products than
+    # the pack's own limit, regardless of what the frontend sends.
+    def validate(self, data):
+        products = data.get('products')
+        max_sel = data.get('max_product_selection') or (
+            self.instance.max_product_selection if self.instance else None
+        )
+        if products is not None and max_sel is not None:
+            if len(products) > max_sel:
+                raise serializers.ValidationError({
+                    'products': (
+                        f"You selected {len(products)} products but this pack's "
+                        f"max_product_selection limit is {max_sel}."
+                    )
+                })
+
+        # Fix #7 (serializer layer): reject non-positive prices explicitly so
+        # the API returns a clear error message even if the model validator
+        # is somehow bypassed (e.g. admin bulk update).
+        price = data.get('price')
+        if price is not None and price <= 0:
+            raise serializers.ValidationError({'price': 'Price must be greater than zero.'})
+
+        return data
+
+    def to_representation(self, instance):
+        rep = super().to_representation(instance)
+        # Use simple nested objects for read — no extra queries because the
+        # PackViewSet queryset already prefetches 'products' and 'tables'.
+        rep['products'] = [{'id': p.id, 'name': p.name, 'price': str(p.price)} for p in instance.products.all()]
+        rep['tables'] = [{'id': t.id, 'label': t.label} for t in instance.tables.all()]
+        return rep
+
+class TableWithPacksSerializer(serializers.ModelSerializer):
+    packs = PackSerializer(many=True, read_only=True)
+    products = ProductSerializer(many=True, read_only=True)
+    
+    class Meta:
+        model = Table
+        fields = [
+            'id', 'label', 'seats', 'shape', 'status', 
+            'pos_x', 'pos_y', 'width', 'height', 'packs', 'products'
+        ]

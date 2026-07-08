@@ -63,6 +63,31 @@ class WebsiteSyncConfig(models.Model):
         default='#1F4EE5',
         help_text="Hex colour used for buttons and links in the booking widget",
     )
+    background_color = models.CharField(
+        max_length=7,
+        default='#0A0A0B',
+        help_text="Main widget background color",
+    )
+    card_color = models.CharField(
+        max_length=30,
+        default='rgba(255, 255, 255, 0.03)',
+        help_text="Reservation and table cards background",
+    )
+    text_color = models.CharField(
+        max_length=7,
+        default='#FFFFFF',
+        help_text="Titles, labels, and paragraphs color",
+    )
+    font_family = models.CharField(
+        max_length=50,
+        default='Montserrat',
+        help_text="Font family for the booking widget",
+    )
+    button_radius = models.CharField(
+        max_length=10,
+        default='16px',
+        help_text="Button corner radius",
+    )
     brand_logo = models.ImageField(
         upload_to='website_sync/logos/',
         null=True,
@@ -129,6 +154,8 @@ class WebhookDelivery(models.Model):
     error_message = models.TextField(blank=True)
     sent_at     = models.DateTimeField(auto_now_add=True)
     latency_ms  = models.PositiveIntegerField(null=True, blank=True)
+    attempts    = models.PositiveSmallIntegerField(default=0)
+    next_retry  = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-sent_at']

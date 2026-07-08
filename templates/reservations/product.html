@@ -1,0 +1,564 @@
+{% extends "base.html" %}
+
+{% block title %}Products | The Curator{% endblock %}
+
+{% block top_bar_left %}
+    <div class="flex items-center gap-3">
+        <span class="text-xs font-semibold uppercase tracking-widest text-text-secondary">Business / Catalogue</span>
+        <span class="text-slate-200">/</span>
+        <h2 class="text-xl font-bold tracking-tight">Products</h2>
+    </div>
+{% endblock %}
+
+{% block extra_css %}
+    .product-card {
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .product-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 16px 40px -8px rgba(0,0,0,0.10);
+    }
+    .badge-vip    { background: #FDE68A; color: #92400E; }
+    .badge-popular{ background: #DBEAFE; color: #1E40AF; }
+    .badge-new    { background: #D1FAE5; color: #065F46; }
+    .badge-limited{ background: #FEE2E2; color: #991B1B; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    [v-cloak] { display: none; }
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+
+{% verbatim %}
+<div id="products-app" v-cloak class="p-6 lg:p-8 max-w-7xl mx-auto space-y-8 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar pb-24">
+
+    <!-- ── Header ── -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface p-4 rounded-2xl border border-border-color shadow-soft">
+        <div class="flex flex-1 items-center gap-3 bg-background px-4 py-2 rounded-xl border border-border-color focus-within:border-primary/30 transition-all">
+            <span class="material-symbols-outlined text-text-secondary text-lg">search</span>
+            <input type="text"
+                   id="search-input"
+                   placeholder="Search products by name or category..."
+                   class="bg-transparent border-none focus:ring-0 text-sm w-full font-medium"
+                   @input="onSearch">
+        </div>
+        <div class="flex items-center gap-3 flex-wrap">
+            <select id="category-filter"
+                    class="bg-background border-border-color rounded-xl text-sm font-semibold py-2 px-4 focus:ring-primary/20"
+                    @change="onFilter">
+                <option value="">All Categories</option>
+                <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+            </select>
+            <select id="status-filter"
+                    class="bg-background border-border-color rounded-xl text-sm font-semibold py-2 px-4 focus:ring-primary/20"
+                    @change="onFilter">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+            </select>
+            <button @click="openCategoryModal"
+                    class="flex items-center gap-2 bg-background hover:bg-hover-bg text-text-primary px-6 py-2.5 rounded-xl font-bold text-sm border border-border-color transition-all">
+                <span class="material-symbols-outlined text-base">category</span>
+                Manage Categories
+            </button>
+            <button @click="openCreate"
+                    class="flex items-center gap-2 bg-primary text-white px-6 py-2.5 rounded-xl font-bold text-sm shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all">
+                <span class="material-symbols-outlined text-base">add</span>
+                Add Product
+            </button>
+        </div>
+    </div>
+
+    <!-- ── Stats Row ── -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-surface rounded-2xl border border-border-color shadow-soft p-5 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center text-primary">
+                <span class="material-symbols-outlined text-2xl" style="font-variation-settings:'FILL' 1">inventory_2</span>
+            </div>
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-text-secondary">Total</p>
+                <p class="text-2xl font-black text-text-primary">{{ products.length }}</p>
+            </div>
+        </div>
+        <div class="bg-surface rounded-2xl border border-border-color shadow-soft p-5 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-green-50 flex items-center justify-center text-green-600">
+                <span class="material-symbols-outlined text-2xl" style="font-variation-settings:'FILL' 1">check_circle</span>
+            </div>
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-text-secondary">Active</p>
+                <p class="text-2xl font-black text-text-primary">{{ activeCount }}</p>
+            </div>
+        </div>
+        <div class="bg-surface rounded-2xl border border-border-color shadow-soft p-5 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-purple-50 flex items-center justify-center text-purple-600">
+                <span class="material-symbols-outlined text-2xl" style="font-variation-settings:'FILL' 1">category</span>
+            </div>
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-text-secondary">Categories</p>
+                <p class="text-2xl font-black text-text-primary">{{ categories.length }}</p>
+            </div>
+        </div>
+        <div class="bg-surface rounded-2xl border border-border-color shadow-soft p-5 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
+                <span class="material-symbols-outlined text-2xl" style="font-variation-settings:'FILL' 1">sell</span>
+            </div>
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-text-secondary">Avg Price</p>
+                <p class="text-2xl font-black text-text-primary">{{ avgPrice }} <span class="text-sm font-semibold text-text-secondary">DH</span></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Product Grid ── -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8" v-if="!loading">
+
+        <!-- Empty State -->
+        <div v-if="filtered.length === 0" class="col-span-full py-32 flex flex-col items-center justify-center text-center bg-surface/50 backdrop-blur-sm rounded-3xl border-2 border-dashed border-border-color">
+            <div class="w-24 h-24 bg-background rounded-full flex items-center justify-center text-text-secondary/30 mb-6 shadow-inner">
+                <span class="material-symbols-outlined text-6xl">inventory_2</span>
+            </div>
+            <h4 class="text-2xl font-bold text-text-primary mb-2">Catalogue is Empty</h4>
+            <p class="text-text-secondary max-w-sm mb-8 leading-relaxed">We couldn't find any products matching your current filters. Try expanding your search or adding a new masterpiece.</p>
+            <button @click="openCreate"
+                    class="flex items-center gap-3 bg-primary text-white px-8 py-4 rounded-2xl font-bold text-base shadow-xl shadow-primary/25 hover:scale-[1.03] active:scale-95 transition-all">
+                <span class="material-symbols-outlined">add</span>
+                Add First Product
+            </button>
+        </div>
+
+        <!-- Product Card -->
+        <div v-for="p in filtered" :key="p.id"
+             class="product-card group bg-surface rounded-[2rem] border border-border-color shadow-soft hover:shadow-2xl hover:shadow-primary/5 overflow-hidden flex flex-col relative transition-all duration-500">
+            
+            <!-- Glass Header Stats -->
+            <div class="absolute top-4 inset-x-4 z-10 flex justify-between items-start pointer-events-none">
+                <div class="flex flex-col gap-2 pointer-events-auto">
+                    <span v-if="p.badge"
+                          :class="['px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-tighter shadow-xl backdrop-blur-md', badgeClass(p.badge)]">
+                        {{ p.badge }}
+                    </span>
+                    <span v-if="!p.is_active" class="bg-slate-900/80 text-white px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-tighter backdrop-blur-md">
+                        Inactive
+                    </span>
+                </div>
+                
+                <button @click.stop="toggleStatus(p)"
+                        class="pointer-events-auto w-12 h-12 rounded-2xl bg-white/90 backdrop-blur-md flex items-center justify-center text-text-primary shadow-xl hover:bg-primary hover:text-white transition-all duration-300 group/btn">
+                    <span class="material-symbols-outlined text-2xl" :class="{'text-green-500 group-hover/btn:text-white': p.is_active}">
+                        {{ p.is_active ? 'check_circle' : 'pause_circle' }}
+                    </span>
+                </button>
+            </div>
+
+            <!-- Image Container -->
+            <div class="relative h-64 bg-slate-100 overflow-hidden">
+                <img :src="p.image || 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?q=80&w=800&auto=format&fit=crop'"
+                     class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                     :alt="p.name">
+                <div class="absolute inset-0 bg-gradient-to-t from-surface via-transparent to-transparent opacity-60"></div>
+            </div>
+
+            <!-- Content Body -->
+            <div class="p-8 flex-1 flex flex-col -mt-12 relative z-20 bg-surface rounded-t-[2.5rem] border-t border-white/10 shadow-[0_-20px_40px_-15px_rgba(0,0,0,0.1)]">
+                <div class="flex items-start justify-between gap-4 mb-4">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+                            <p class="text-[11px] font-black text-primary uppercase tracking-[0.2em]">{{ p.category_name || 'Gourmet' }}</p>
+                        </div>
+                        <h3 class="text-2xl font-black text-text-primary leading-tight tracking-tight">{{ p.name }}</h3>
+                    </div>
+                    <div class="flex flex-col items-end">
+                        <span class="text-3xl font-black text-primary tracking-tighter">{{ p.price }}</span>
+                        <span class="text-[10px] font-bold text-text-secondary uppercase tracking-widest -mt-1">Dirhams</span>
+                    </div>
+                </div>
+
+                <p class="text-text-secondary text-sm leading-relaxed line-clamp-3 mb-8 font-medium">{{ p.description || 'Experience the finest selection of hand-crafted delicacies prepared with passion.' }}</p>
+
+                <!-- Footer Actions -->
+                <div class="flex items-center gap-3 mt-auto pt-6 border-t border-border-color">
+                    <button @click="editProduct(p)"
+                            class="flex-1 flex items-center justify-center gap-2 bg-background hover:bg-hover-bg text-text-primary font-black py-4 rounded-2xl text-xs border border-border-color transition-all active:scale-95">
+                        <span class="material-symbols-outlined text-lg">edit_note</span>
+                        Manage Details
+                    </button>
+                    <button @click="deleteProduct(p)"
+                            class="w-14 h-14 flex items-center justify-center text-text-secondary hover:text-red-500 hover:bg-red-50 rounded-2xl border border-border-color transition-all active:scale-95 group/del">
+                        <span class="material-symbols-outlined text-2xl group-hover/del:scale-110 transition-transform">delete</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- ── Skeleton Loader ── -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" v-if="loading">
+        <div v-for="i in 6" :key="i" class="bg-surface rounded-2xl border border-border-color shadow-soft overflow-hidden h-[380px] animate-pulse">
+            <div class="h-48 bg-slate-100"></div>
+            <div class="p-6 space-y-4">
+                <div class="h-3 w-1/4 bg-slate-100 rounded-full"></div>
+                <div class="h-5 w-3/4 bg-slate-100 rounded-full"></div>
+                <div class="h-3 w-full bg-slate-100 rounded-full"></div>
+                <div class="h-3 w-5/6 bg-slate-100 rounded-full"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Create / Edit Modal ── -->
+    <div v-if="showModal"
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto py-12">
+        <div class="bg-surface w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="p-6 border-b border-border-color flex items-center justify-between">
+                <div>
+                    <h3 class="text-xl font-bold text-text-primary">{{ modalMode === 'create' ? 'Add New Product' : 'Edit Product' }}</h3>
+                    <p class="text-xs text-text-secondary font-medium mt-0.5">Fill in the details below and save.</p>
+                </div>
+                <button @click="closeModal" class="p-2 text-text-secondary hover:bg-hover-bg rounded-xl transition-all">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+
+            <!-- Form -->
+            <form @submit.prevent="saveProduct" class="p-6 space-y-5">
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Product Name *</label>
+                    <input v-model="form.name" type="text" required placeholder="e.g., Grilled Sea Bass"
+                           class="w-full bg-background border-border-color rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium">
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Category</label>
+                        <select v-model="form.category_id"
+                                class="w-full bg-background border-border-color rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium">
+                            <option value="">None</option>
+                            <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Price (DH) *</label>
+                        <input v-model="form.price" type="number" step="0.01" required
+                               class="w-full bg-background border-border-color rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Description</label>
+                    <textarea v-model="form.description" rows="3" placeholder="Short description of the product..."
+                              class="w-full bg-background border-border-color rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium"></textarea>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Badge</label>
+                        <select v-model="form.badge"
+                                class="w-full bg-background border-border-color rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium">
+                            <option value="">None</option>
+                            <option value="popular">Popular</option>
+                            <option value="new">New</option>
+                            <option value="limited">Limited</option>
+                            <option value="vip">VIP</option>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs font-bold text-text-secondary uppercase tracking-widest">Status</label>
+                        <div class="flex items-center h-full pt-2">
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" v-model="form.is_active" class="sr-only peer">
+                                <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                                <span class="ms-3 text-sm font-bold text-text-primary">{{ form.is_active ? 'Active' : 'Inactive' }}</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Error -->
+                <p v-if="formError" class="text-sm text-red-500 font-medium">{{ formError }}</p>
+
+                <div class="pt-2 flex items-center gap-3">
+                    <button type="button" @click="closeModal"
+                            class="flex-1 px-6 py-3 border border-border-color rounded-xl text-sm font-bold text-text-secondary hover:bg-background transition-all">
+                        Cancel
+                    </button>
+                    <button type="submit" :disabled="saving"
+                            class="flex-1 px-6 py-3 bg-primary text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                        <span v-if="saving">Saving…</span>
+                        <span v-else>{{ modalMode === 'create' ? 'Create Product' : 'Save Changes' }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ── Category Management Modal ── -->
+    <div v-if="showCategoryModal"
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+        <div class="bg-surface w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+            <div class="p-6 border-b border-border-color flex items-center justify-between">
+                <h3 class="text-xl font-bold text-text-primary">Manage Categories</h3>
+                <button @click="showCategoryModal = false" class="p-2 text-text-secondary hover:bg-hover-bg rounded-xl transition-all">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <!-- Add New -->
+                <div class="flex gap-2">
+                    <input v-model="newCatName" type="text" placeholder="New category name..."
+                           class="flex-1 bg-background border-border-color rounded-xl py-2 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium text-sm">
+                    <button @click="createCategory" :disabled="!newCatName"
+                            class="bg-primary text-white px-4 py-2 rounded-xl font-bold text-sm shadow-lg shadow-primary/20 disabled:opacity-50 transition-all">
+                        Add
+                    </button>
+                </div>
+                <!-- List -->
+                <div class="max-h-60 overflow-y-auto space-y-2 pr-2">
+                    <div v-for="cat in categories" :key="cat.id" class="flex items-center justify-between p-3 bg-background rounded-xl border border-border-color group">
+                        <span class="text-sm font-bold text-text-primary">{{ cat.name }}</span>
+                        <button @click="deleteCategory(cat.id)" class="text-text-secondary hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all">
+                            <span class="material-symbols-outlined text-lg">delete</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Toast ── -->
+    <div v-if="toast.show"
+         :class="['fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-2xl shadow-xl text-white text-sm font-semibold transition-all',
+                  toast.type === 'error' ? 'bg-red-500' : 'bg-green-500']">
+        <span class="material-symbols-outlined text-lg">{{ toast.type === 'error' ? 'error' : 'check_circle' }}</span>
+        {{ toast.message }}
+    </div>
+
+</div>
+{% endverbatim %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script>
+const { createApp } = Vue;
+
+createApp({
+    data() {
+        return {
+            loading: true,
+            saving: false,
+            products: [],
+            categories: [],
+            searchQuery: '',
+            categoryFilter: '',
+            statusFilter: '',
+            showModal: false,
+            showCategoryModal: false,
+            newCatName: '',
+            modalMode: 'create',
+            formError: '',
+            toast: { show: false, message: '', type: 'success' },
+            form: {
+                id: null,
+                name: '',
+                category_id: '',
+                price: 0,
+                description: '',
+                badge: '',
+                is_active: true,
+            }
+        };
+    },
+
+    computed: {
+        filtered() {
+            return this.products.filter(p => {
+                const q = this.searchQuery.toLowerCase();
+                const matchSearch = !q || p.name.toLowerCase().includes(q)
+                    || (p.description || '').toLowerCase().includes(q)
+                    || (p.category_name || '').toLowerCase().includes(q);
+                const matchCat = !this.categoryFilter || String(p.category) === String(this.categoryFilter);
+                const matchStatus = !this.statusFilter
+                    || (this.statusFilter === 'active' && p.is_active)
+                    || (this.statusFilter === 'inactive' && !p.is_active);
+                return matchSearch && matchCat && matchStatus;
+            });
+        },
+        activeCount() {
+            return this.products.filter(p => p.is_active).length;
+        },
+        avgPrice() {
+            if (!this.products.length) return 0;
+            const total = this.products.reduce((s, p) => s + parseFloat(p.price || 0), 0);
+            return Math.round(total / this.products.length);
+        }
+    },
+
+    methods: {
+        csrf() {
+            return document.querySelector('[name=csrfmiddlewaretoken]').value;
+        },
+        badgeClass(badge) {
+            return {
+                'badge-vip': badge === 'vip',
+                'badge-popular': badge === 'popular',
+                'badge-new': badge === 'new',
+                'badge-limited': badge === 'limited',
+            };
+        },
+        onSearch() {
+            this.searchQuery = document.getElementById('search-input').value;
+        },
+        onFilter() {
+            this.categoryFilter = document.getElementById('category-filter').value;
+            this.statusFilter   = document.getElementById('status-filter').value;
+        },
+        showToast(message, type = 'success') {
+            this.toast = { show: true, message, type };
+            setTimeout(() => this.toast.show = false, 3000);
+        },
+
+        async fetchData() {
+            this.loading = true;
+            try {
+                const [prodRes, catRes] = await Promise.all([
+                    fetch('/api/products/'),
+                    fetch('/api/product-categories/')
+                ]);
+                const prodData = await prodRes.json();
+                const catData  = await catRes.json();
+
+                // Enrich with category name
+                const catMap = {};
+                (catData.results || catData).forEach(c => catMap[c.id] = c.name);
+
+                this.categories = catData.results || catData;
+                this.products   = (prodData.results || prodData);
+            } catch (e) {
+                this.showToast('Failed to load products.', 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        openCreate() {
+            this.modalMode = 'create';
+            this.formError = '';
+            this.form = { id: null, name: '', category_id: '', price: 0, description: '', badge: '', is_active: true };
+            this.showModal = true;
+        },
+        editProduct(p) {
+            this.modalMode = 'edit';
+            this.formError = '';
+            this.form = { ...p };
+            this.showModal = true;
+        },
+        closeModal() {
+            this.showModal = false;
+        },
+
+        async saveProduct() {
+            this.saving = true;
+            this.formError = '';
+            const method = this.modalMode === 'create' ? 'POST' : 'PATCH';
+            const url    = this.modalMode === 'create' ? '/api/products/' : `/api/products/${this.form.id}/`;
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': this.csrf() },
+                    body: JSON.stringify(this.form)
+                });
+                if (res.ok) {
+                    await this.fetchData();
+                    this.closeModal();
+                    this.showToast(this.modalMode === 'create' ? 'Product created!' : 'Product updated!');
+                } else {
+                    const err = await res.json();
+                    if (err.category_id) this.formError = err.category_id[0];
+                    else if (err.name) this.formError = "Name: " + err.name[0];
+                    else this.formError = JSON.stringify(err);
+                }
+            } catch (e) {
+                this.formError = 'Network error. Please try again.';
+            } finally {
+                this.saving = false;
+            }
+        },
+
+        async deleteProduct(p) {
+            if (!confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+            try {
+                const res = await fetch(`/api/products/${p.id}/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': this.csrf() }
+                });
+                if (res.ok) {
+                    await this.fetchData();
+                    this.showToast('Product deleted.');
+                }
+            } catch (e) {
+                this.showToast('Delete failed.', 'error');
+            }
+        },
+
+        async toggleStatus(p) {
+            try {
+                const res = await fetch(`/api/products/${p.id}/toggle/`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': this.csrf() }
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    p.is_active = data.is_active;
+                    this.showToast(`Product ${data.is_active ? 'activated' : 'deactivated'}.`);
+                }
+            } catch (e) {
+                this.showToast('Update failed.', 'error');
+            }
+        },
+
+        openCategoryModal() {
+            this.showCategoryModal = true;
+        },
+        async createCategory() {
+            if (!this.newCatName) return;
+            try {
+                const res = await fetch('/api/product-categories/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': this.csrf() },
+                    body: JSON.stringify({ name: this.newCatName })
+                });
+                if (res.ok) {
+                    this.newCatName = '';
+                    await this.fetchData();
+                    this.showToast('Category created!');
+                }
+            } catch (e) {
+                this.showToast('Failed to create category.', 'error');
+            }
+        },
+        async deleteCategory(id) {
+            if (!confirm('Delete this category? Products in it will become uncategorised.')) return;
+            try {
+                const res = await fetch(`/api/product-categories/${id}/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': this.csrf() }
+                });
+                if (res.ok) {
+                    await this.fetchData();
+                    this.showToast('Category deleted.');
+                }
+            } catch (e) {
+                this.showToast('Delete failed.', 'error');
+            }
+        }
+    },
+
+    mounted() {
+        this.fetchData();
+    }
+
+}).mount('#products-app');
+</script>
+{% endblock %}

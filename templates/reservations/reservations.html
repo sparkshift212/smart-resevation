@@ -1,218 +1,1824 @@
 {% extends "base.html" %}
 
-{% block title %}Reservations | The Curator{% endblock %}
+{% block title %}Reservations Hub | The Curator{% endblock %}
 
 {% block top_bar_left %}
-    <h2 class="text-xl font-extrabold tracking-tight">Reservations Hub</h2>
-    <span class="px-3 py-1 bg-blue-50 text-primary text-[10px] font-black uppercase rounded-full tracking-widest">Guest Log</span>
+<div class="flex flex-col">
+    <div class="flex items-center gap-3">
+        <h2 class="text-xl font-extrabold text-white tracking-tight leading-none mb-1">Reservations Hub</h2>
+        <span
+            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 text-[10px] font-black uppercase tracking-wider animate-pulse">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Live
+        </span>
+    </div>
+    <p class="text-[9px] font-bold text-primary uppercase tracking-[0.2em]" id="live-status-time">Last updated 0 seconds
+        ago</p>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Cinematic Floor Plan Zoom & Pan styles */
+    .fp-area {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: #020617;
+        overflow: hidden;
+        isolation: isolate;
+    }
+
+    #blueprint-viewport-wrapper {
+        width: 100%;
+        height: 100%;
+        position: relative;
+        overflow: hidden;
+    }
+
+    #blueprint-inner-container {
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: center center;
+        transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+    }
+
+    .fp-bg {
+        position: absolute;
+        inset: 0;
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        pointer-events: none;
+        transition: background-image 0.4s ease-in-out;
+    }
+
+    /* Floor Plan Overlays & Highlights */
+    .fp-table-node {
+        position: absolute;
+        cursor: pointer;
+        transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-size: 8px;
+        font-weight: 900;
+        color: rgba(255, 255, 255, .6);
+        border: 2px solid rgba(255, 255, 255, .12);
+        background: rgba(15, 23, 42, .95);
+        user-select: none;
+        z-index: 10;
+        box-sizing: border-box;
+    }
+
+    .fp-table-node:hover {
+        border-color: #F25C05;
+        background: rgba(242, 92, 5, .2);
+        transform: scale(1.05);
+        z-index: 30;
+        color: white;
+    }
+
+    .fp-table-node.selected-highlight {
+        border: 3px solid #F25C05 !important;
+        background: rgba(242, 92, 5, .3) !important;
+        color: white !important;
+        z-index: 40 !important;
+        animation: pulseBorder 1.2s infinite alternate;
+        box-shadow: 0 0 25px rgba(242, 92, 5, 0.6), inset 0 0 10px rgba(242, 92, 5, 0.4);
+    }
+
+    .fp-table-node.round {
+        border-radius: 9999px;
+    }
+
+    .fp-table-node.square {
+        border-radius: 0.5rem;
+    }
+
+    .fp-table-node.rectangle {
+        border-radius: 0.35rem;
+    }
+
+    @keyframes pulseBorder {
+        0% {
+            border-color: #F25C05;
+            box-shadow: 0 0 5px rgba(242, 92, 5, 0.4);
+        }
+
+        100% {
+            border-color: #ff8a4b;
+            box-shadow: 0 0 20px rgba(242, 92, 5, 0.8);
+        }
+    }
+
+    /* Row selected state */
+    .row-selected {
+        background-color: rgba(242, 92, 5, 0.08) !important;
+        border-left: 3px solid #F25C05 !important;
+    }
+
+    /* SVG connection line style */
+    #connection-svg {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 80;
+    }
+
+    .connection-path {
+        fill: none;
+        stroke: url(#line-gradient);
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-dasharray: 8, 4;
+        animation: dashOffset 30s linear infinite;
+    }
+
+    @keyframes dashOffset {
+        to {
+            stroke-dashoffset: -1000;
+        }
+    }
+
+    /* Smart notifications container */
+    #sr-toast-container {
+        position: fixed;
+        top: 1.5rem;
+        right: 1.5rem;
+        z-index: 99999;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        pointer-events: none;
+    }
+
+    .sr-notification {
+        pointer-events: auto;
+        width: 20rem;
+        max-width: calc(100vw - 3rem);
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+        transform: translateY(-1rem);
+        opacity: 0;
+        transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .sr-notification.show {
+        transform: translateY(0);
+        opacity: 1;
+    }
+
+    .sr-notification.success {
+        background: rgba(16, 185, 129, 0.15);
+        border-color: rgba(16, 185, 129, 0.3);
+        color: #34d399;
+    }
+
+    .sr-notification.error {
+        background: rgba(239, 68, 68, 0.15);
+        border-color: rgba(239, 68, 68, 0.3);
+        color: #f87171;
+    }
+
+    .sr-notification.warning {
+        background: rgba(245, 158, 11, 0.15);
+        border-color: rgba(245, 158, 11, 0.3);
+        color: #fbbf24;
+    }
+
+    .sr-notification.info {
+        background: rgba(59, 130, 246, 0.15);
+        border-color: rgba(59, 130, 246, 0.3);
+        color: #60a5fa;
+    }
+
+    /* Custom styles for context menu */
+    .context-menu-open {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+    }
+</style>
 {% endblock %}
 
 {% block content %}
-<div class="p-4 lg:p-8 space-y-4 lg:space-y-6 max-h-[calc(100vh-4rem)] overflow-y-auto no-scrollbar">
-    <!-- Clean Influx View -->
-    <div class="mb-4">
-        <h2 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Live Guest Influx</h2>
+<div class="p-6 lg:p-10 space-y-8 max-h-[calc(100vh-5rem)] overflow-y-auto no-scrollbar pb-20">
+    {% csrf_token %}
+
+    <!-- SVG for Row-to-Table Visual Connection -->
+    <svg id="connection-svg">
+        <defs>
+            <linearGradient id="line-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#F25C05" stop-opacity="0.8" />
+                <stop offset="100%" stop-color="#FF8A4B" stop-opacity="0.2" />
+            </linearGradient>
+        </defs>
+        <path id="active-connection-path" class="connection-path" d="" />
+    </svg>
+
+    <!-- Custom smart toast container -->
+    <div id="sr-toast-container"></div>
+
+    <!-- Luxury Revenue & Occupancy Dashboard -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Today's Revenue</span>
+            <div class="flex items-baseline gap-1 mt-1">
+                <p id="stat-revenue" class="text-lg font-black text-white">0.00</p>
+                <span class="text-[10px] text-primary font-bold">DH</span>
+            </div>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Average Ticket</span>
+            <div class="flex items-baseline gap-1 mt-1">
+                <p id="stat-avg-ticket" class="text-lg font-black text-white">0.00</p>
+                <span class="text-[10px] text-text-secondary font-bold">DH</span>
+            </div>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Reservations Today</span>
+            <p id="stat-bookings" class="text-xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Expected Covers</span>
+            <p id="stat-covers" class="text-xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Pending Action</span>
+            <p id="stat-pending" class="text-xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px]">
+            <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Cancellation Rate</span>
+            <p id="stat-cancellations" class="text-xl font-black text-red-400 mt-1">0%</p>
+        </div>
+        <div class="glass-card p-4 rounded-2xl flex flex-col justify-between min-h-[90px] xl:col-span-1">
+            <div class="flex items-center justify-between">
+                <span class="text-[9px] font-bold text-text-secondary uppercase tracking-widest">Live Occupancy</span>
+                <span id="stat-occupancy-txt" class="text-[10px] font-black text-white">0%</span>
+            </div>
+            <!-- Animated occupancy bar -->
+            <div class="w-full bg-white/5 rounded-full h-2.5 mt-2 overflow-hidden border border-white/5">
+                <div id="occupancy-progress"
+                    class="bg-gradient-to-r from-primary to-secondary h-full rounded-full transition-all duration-500"
+                    style="width: 0%;"></div>
+            </div>
+        </div>
     </div>
 
-    <!-- Loading State -->
-    <div id="res-loading" class="flex items-center justify-center h-40">
-        <div class="w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+    <!-- Filters and Advanced Filter Drawer -->
+    <div class="space-y-4">
+        <div class="flex flex-col lg:flex-row gap-4 items-center justify-between p-4 glass-card rounded-2xl">
+            <div class="flex flex-wrap gap-2 items-center">
+                <button onclick="filterStatus('all')"
+                    class="status-btn px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all bg-white/5 text-white active-filter">All</button>
+                <button onclick="filterStatus('pending')"
+                    class="status-btn px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-text-secondary hover:bg-white/5">Pending</button>
+                <button onclick="filterStatus('confirmed')"
+                    class="status-btn px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-text-secondary hover:bg-white/5">Confirmed</button>
+                <button onclick="filterStatus('seated')"
+                    class="status-btn px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-text-secondary hover:bg-white/5">Seated</button>
+
+                <!-- Advanced Filters Toggle -->
+                <button onclick="toggleAdvancedFilters()"
+                    class="px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-text-secondary hover:bg-white/5 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">tune</span> Filters
+                </button>
+            </div>
+            <div class="relative w-full lg:w-96">
+                <span
+                    class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary text-lg">search</span>
+                <input type="text" id="res-search" oninput="handleSearch(this.value)"
+                    placeholder="Search guests, email, phone, ID, table, notes..."
+                    class="w-full pl-12 pr-6 py-2.5 rounded-xl bg-black/40 border-white/5 text-xs font-semibold focus:border-primary transition-all text-white placeholder-text-secondary/50">
+            </div>
+        </div>
+
+        <!-- Advanced Filter Collapse Bar -->
+        <div id="advanced-filters-panel"
+            class="hidden glass-card p-6 rounded-2xl grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div class="space-y-1.5">
+                <label class="text-[9px] font-bold text-text-secondary uppercase">Date range start</label>
+                <input type="date" id="filter-date-start" onchange="filterData()"
+                    class="w-full bg-black/40 border-white/5 rounded-xl text-xs py-2 px-3 text-white">
+            </div>
+            <div class="space-y-1.5">
+                <label class="text-[9px] font-bold text-text-secondary uppercase">Date range end</label>
+                <input type="date" id="filter-date-end" onchange="filterData()"
+                    class="w-full bg-black/40 border-white/5 rounded-xl text-xs py-2 px-3 text-white">
+            </div>
+            <div class="space-y-1.5">
+                <label class="text-[9px] font-bold text-text-secondary uppercase">Salle / Layout</label>
+                <select id="filter-layout" onchange="filterData()"
+                    class="w-full bg-black/40 border-white/5 rounded-xl text-xs py-2 px-3 text-white">
+                    <option value="">All Salle</option>
+                </select>
+            </div>
+            <div class="space-y-1.5">
+                <label class="text-[9px] font-bold text-text-secondary uppercase">Source</label>
+                <select id="filter-source" onchange="filterData()"
+                    class="w-full bg-black/40 border-white/5 rounded-xl text-xs py-2 px-3 text-white">
+                    <option value="">All Sources</option>
+                    <option value="web">Client Website</option>
+                    <option value="phone">Phone Call</option>
+                    <option value="admin">Admin Panel</option>
+                    <option value="api">External API</option>
+                </select>
+            </div>
+            <div class="space-y-1.5">
+                <label class="text-[9px] font-bold text-text-secondary uppercase">Guest Type</label>
+                <select id="filter-guest-type" onchange="filterData()"
+                    class="w-full bg-black/40 border-white/5 rounded-xl text-xs py-2 px-3 text-white">
+                    <option value="all">All Guests</option>
+                    <option value="vip">VIP Guests Only</option>
+                    <option value="repeat">Repeat Customers</option>
+                </select>
+            </div>
+            <div class="flex items-end justify-end">
+                <button onclick="clearAdvancedFilters()"
+                    class="w-full py-2 bg-white/5 hover:bg-white/10 text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all">Clear
+                    Filters</button>
+            </div>
+        </div>
     </div>
 
-    <!-- Reservations Table (Desktop Only) -->
-    <div id="res-table" class="hidden lg:block bg-white rounded-[2rem] overflow-hidden shadow-sm border border-slate-100">
-        <table class="w-full text-left border-collapse">
-            <thead>
-                <tr class="bg-slate-50/50">
-                    <th class="px-8 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Guest</th>
-                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Time</th>
-                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Party</th>
-                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Table</th>
-                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400">Status</th>
-                    <th class="px-6 py-5 text-[10px] font-black uppercase tracking-widest text-slate-400 text-right">Actions</th>
-                </tr>
-            </thead>
-            <tbody id="res-body" class="divide-y divide-slate-50">
-                <!-- Filled by JS -->
-                 
-            </tbody>
-        </table>
-    </div>
+    <!-- Main side-by-side display layout -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
 
-    <!-- Reservations Grid (Mobile Only) -->
-    <div id="res-grid" class="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Filled by JS -->
-    </div>
+        <!-- Left Column: Reservations List Table (2 columns on large screens) -->
+        <div class="xl:col-span-2 space-y-6">
 
-    <div id="res-empty" class="hidden text-center py-20">
-        <span class="material-symbols-outlined text-5xl text-slate-200 mb-4">calendar_month</span>
-        <p class="text-sm font-black text-slate-300 uppercase tracking-widest">No reservations match your filter</p>
-    </div>
-
-    <div id="res-footer" class="hidden p-6 lg:flex items-center justify-between border-t border-slate-50 bg-slate-50/30 rounded-b-[2rem]">
-        <p id="res-count" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">—</p>
-    </div>
-</div>
-
-<script>
-let allReservations = [];
-let currentFilter = 'all';
-
-const statusColors = {
-    pending:   { bg: 'bg-amber-50', text: 'text-amber-600' },
-    confirmed: { bg: 'bg-emerald-50', text: 'text-emerald-600' },
-    seated:    { bg: 'bg-blue-50', text: 'text-blue-600' },
-    completed: { bg: 'bg-slate-50', text: 'text-slate-500' },
-    cancelled: { bg: 'bg-red-50', text: 'text-red-500' },
-    no_show:   { bg: 'bg-red-50', text: 'text-red-400' },
-};
-
-function getCookie(name) {
-    let cookieValue = null;
-    if (document.cookie && document.cookie !== '') {
-        const cookies = document.cookie.split(';');
-        for (let i = 0; i < cookies.length; i++) {
-            const cookie = cookies[i].trim();
-            if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                break;
-            }
-        }
-    }
-    return cookieValue;
-}
-
-function renderReservations(list) {
-    const tbody = document.getElementById('res-body');
-    const rgrid = document.getElementById('res-grid');
-    const empty = document.getElementById('res-empty');
-    const table = document.getElementById('res-table');
-    const count = document.getElementById('res-count');
-    const footer = document.getElementById('res-footer');
-
-    tbody.innerHTML = '';
-    rgrid.innerHTML = '';
-
-    if (list.length === 0) {
-        table.classList.add('hidden');
-        rgrid.classList.add('hidden');
-        empty.classList.remove('hidden');
-        footer.classList.add('hidden');
-        return;
-    }
-
-    table.classList.remove('hidden');
-    rgrid.classList.remove('hidden');
-    empty.classList.add('hidden');
-    footer.classList.remove('hidden');
-    count.textContent = `Showing ${list.length} reservation${list.length > 1 ? 's' : ''}`;
-
-    list.forEach(r => {
-        const colors = statusColors[r.status] || statusColors.pending;
-        const initials = r.client.first_name[0] + r.client.last_name[0];
-        const bgColor = r.status === 'confirmed' ? 'bg-blue-50 text-primary' : 'bg-red-50 text-tertiary';
-
-        // Table Row (Desktop)
-        tbody.innerHTML += `
-            <tr class="group hover:bg-slate-50/50 transition-colors">
-                <td class="px-8 py-6">
-                    <div class="flex items-center gap-4">
-                        <div class="w-10 h-10 rounded-full ${bgColor} flex items-center justify-center font-black uppercase text-xs">${initials}</div>
-                        <div>
-                            <p class="text-sm font-extrabold text-slate-900 leading-none mb-1">${r.client.full_name}</p>
-                            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">${r.special_requests || r.source_display}</p>
-                        </div>
+            <!-- Reservations Table Container -->
+            <div id="res-table-container" class="glass-card rounded-[2rem] overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse" id="main-reservations-table">
+                        <thead>
+                            <tr class="bg-white/[0.02]">
+                                <th class="w-12 px-6 py-5 text-center">
+                                    <input type="checkbox" id="select-all-res" onchange="toggleSelectAll(this.checked)"
+                                        class="rounded border-white/10 bg-black/40 text-primary focus:ring-primary">
+                                </th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary">
+                                    Guest Details</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-center">
+                                    Time</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-center">
+                                    Party</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-center">
+                                    Salle</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-center">
+                                    Table</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-center">
+                                    Amount</th>
+                                <th
+                                    class="px-6 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary">
+                                    Status</th>
+                                <th
+                                    class="px-8 py-5 text-[10px] font-black uppercase tracking-[0.2em] text-text-secondary text-right">
+                                    Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="res-body" class="divide-y divide-white/5">
+                            <!-- Filled dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+                <!-- Pagination Footer -->
+                <div class="flex items-center justify-between px-6 py-4 bg-white/[0.01] border-t border-white/5" id="pagination-controls">
+                    <p class="text-[11px] font-bold text-text-secondary uppercase tracking-wider" id="pagination-info">
+                        Showing 1 to 10 of 100 entries
+                    </p>
+                    <div class="flex items-center gap-1.5" id="pagination-pages">
+                        <!-- Filled dynamically -->
                     </div>
-                </td>
-                <td class="px-6 py-6 text-center font-black text-sm text-slate-900">${r.start_time.slice(0, 5)}</td>
-                <td class="px-6 py-6 text-center">
-                    <span class="px-3 py-1 bg-slate-100 rounded-lg text-xs font-black uppercase">${r.party_size} Pax</span>
-                </td>
-                <td class="px-6 py-6 text-center">
-                    <span class="text-[10px] font-black uppercase px-3 py-1 border border-slate-100 rounded-lg text-slate-500">${r.table.label}</span>
-                </td>
-                <td class="px-6 py-6">
-                    <span class="inline-flex items-center px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${colors.bg} ${colors.text}">${r.status_display}</span>
-                </td>
-                <td class="px-6 py-6 text-right">
-                    <div class="flex gap-2 justify-end">
-                        ${r.status === 'pending' ? `<button onclick="changeStatus(${r.id}, 'confirmed')" class="text-[8px] font-black uppercase px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors">Confirm</button>` : ''}
-                        ${r.status === 'confirmed' ? `<button onclick="changeStatus(${r.id}, 'seated')" class="text-[8px] font-black uppercase px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors">Seat</button>` : ''}
-                        <button onclick="changeStatus(${r.id}, 'cancelled')" class="text-slate-300 hover:text-red-500 transition-colors">
-                            <span class="material-symbols-outlined text-lg">close</span>
-                        </button>
-                    </div>
-                </td>
-            </tr>`;
+                </div>
+            </div>
 
-        // Card Grid (Mobile)
-        rgrid.innerHTML += `
-            <div class="bg-white p-5 rounded-[1.5rem] border border-slate-100 shadow-sm space-y-4">
-                <div class="flex items-center justify-between">
+            <!-- Empty State -->
+            <div id="res-empty" class="hidden flex flex-col items-center justify-center py-32">
+                <div class="w-20 h-20 rounded-3xl bg-white/5 flex items-center justify-center mb-6">
+                    <span class="material-symbols-outlined text-4xl text-text-secondary opacity-30">inbox</span>
+                </div>
+                <p class="text-sm font-bold text-text-secondary uppercase tracking-[0.3em]">No matching entries found
+                </p>
+            </div>
+        </div>
+
+        <!-- Right Column: Live Floor Plan & Customer Details Card -->
+        <div class="space-y-6 flex flex-col justify-start">
+
+
+
+            <!-- Dynamic Customer Details Card -->
+            <div id="customer-details-card"
+                class="glass-card p-6 rounded-[2rem] space-y-6 hidden text-left transition-all duration-300">
+                <!-- Header / Profile Info -->
+                <div class="flex items-center justify-between border-b border-white/5 pb-4">
                     <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-full ${bgColor} flex items-center justify-center font-black uppercase text-[10px]">${initials}</div>
+                        <div class="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-black text-sm uppercase"
+                            id="card-avatar">G</div>
                         <div>
-                            <p class="text-[13px] font-extrabold text-slate-900 leading-tight">${r.client.full_name}</p>
-                            <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">${r.start_time.slice(0, 5)}</p>
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-sm font-black text-white" id="card-profile-name">-</h3>
+                                <span id="card-vip-badge"
+                                    class="hidden px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[8px] font-black uppercase tracking-wider border border-primary/20">VIP</span>
+                            </div>
+                            <p class="text-xs text-text-secondary mt-0.5" id="card-profile-email">-</p>
+                            <p class="text-xs text-text-secondary mt-0.5" id="card-profile-phone">-</p>
                         </div>
                     </div>
-                    <span class="px-2 py-1 rounded-full text-[8px] font-black uppercase tracking-widest ${colors.bg} ${colors.text}">${r.status_display}</span>
+                    <div class="flex flex-col items-end text-right">
+                        <span class="text-[8px] font-black text-primary uppercase tracking-[0.25em]"
+                            id="card-res-id">RESERVATION #</span>
+                        <div class="mt-1" id="card-status-badge"></div>
+                    </div>
                 </div>
-                <div class="flex items-center gap-2">
-                    <span class="px-3 py-1.5 bg-slate-50 rounded-lg text-[9px] font-black uppercase tracking-widest text-slate-600">${r.party_size} Pax</span>
-                    <span class="px-3 py-1.5 bg-slate-50 rounded-lg text-[9px] font-black uppercase tracking-widest text-slate-600">Table ${r.table.label}</span>
+
+                <!-- Custom Tags / parsed special requests -->
+                <div class="flex flex-wrap gap-1.5" id="card-tags-list"></div>
+
+                <!-- Details Grid -->
+                <div class="grid grid-cols-2 gap-4 text-xs">
+                    <div class="bg-white/[0.02] border border-white/5 p-3 rounded-xl">
+                        <span class="text-text-secondary text-[8px] uppercase tracking-wider block">Guests & Time</span>
+                        <strong class="text-white block mt-1" id="card-party-time">-</strong>
+                    </div>
+                    <div class="bg-white/[0.02] border border-white/5 p-3 rounded-xl">
+                        <span class="text-text-secondary text-[8px] uppercase tracking-wider block">Table & Salle</span>
+                        <strong class="text-white block mt-1" id="card-table-salle">-</strong>
+                    </div>
                 </div>
-                ${r.special_requests ? `<p class="text-[10px] font-medium text-slate-500 italic bg-slate-50/50 p-2 rounded-xl">"${r.special_requests}"</p>` : ''}
-                <div class="flex gap-2 pt-2">
-                    ${r.status === 'pending' ? `<button onclick="changeStatus(${r.id}, 'confirmed')" class="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-black text-[9px] uppercase tracking-widest">Confirm</button>` : ''}
-                    ${r.status === 'confirmed' ? `<button onclick="changeStatus(${r.id}, 'seated')" class="flex-1 py-3 bg-primary text-white rounded-xl font-black text-[9px] uppercase tracking-widest">Seat Guest</button>` : ''}
-                    <button onclick="changeStatus(${r.id}, 'cancelled')" class="px-4 py-3 bg-slate-100 text-slate-400 rounded-xl hover:bg-red-50 hover:text-red-500 transition-all">
-                        <span class="material-symbols-outlined text-lg leading-none">close</span>
+
+                <!-- Guest Profile Analytics Metrics -->
+                <div class="grid grid-cols-4 gap-2 text-xs">
+                    <div class="bg-white/3 p-2 rounded-xl flex flex-col justify-between">
+                        <span class="text-[8px] font-bold text-text-secondary uppercase">Bookings</span>
+                        <strong class="text-white mt-1" id="card-guest-bookings">0</strong>
+                    </div>
+                    <div class="bg-white/3 p-2 rounded-xl flex flex-col justify-between">
+                        <span class="text-[8px] font-bold text-text-secondary uppercase">Spend</span>
+                        <strong class="text-primary mt-1" id="card-guest-spend">0 DH</strong>
+                    </div>
+                    <div class="bg-white/3 p-2 rounded-xl flex flex-col justify-between">
+                        <span class="text-[8px] font-bold text-text-secondary uppercase">Fav Table</span>
+                        <strong class="text-white mt-1" id="card-guest-fav-table">-</strong>
+                    </div>
+                    <div class="bg-white/3 p-2 rounded-xl flex flex-col justify-between">
+                        <span class="text-[8px] font-bold text-text-secondary uppercase">Avg Size</span>
+                        <strong class="text-white mt-1" id="card-guest-avg-size">0</strong>
+                    </div>
+                </div>
+
+                <!-- Package & financial details -->
+                <div class="bg-white/[0.02] border border-white/5 rounded-2xl p-4 space-y-3 text-xs">
+                    <div class="flex justify-between items-center">
+                        <span class="text-text-secondary">Selected Pack</span>
+                        <strong class="text-white" id="card-pack-name">-</strong>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-text-secondary">Pack Price</span>
+                        <strong class="text-white" id="card-pack-price">0.00 DH</strong>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-text-secondary">Total Amount</span>
+                        <strong class="text-primary font-black" id="card-total-price">0.00 DH</strong>
+                    </div>
+                    <div class="space-y-1.5 border-t border-white/5 pt-2.5">
+                        <span class="text-text-secondary text-[8px] uppercase tracking-wider block">Assigned
+                            Products</span>
+                        <div id="card-products-list" class="space-y-1 pl-1"></div>
+                    </div>
+                </div>
+
+                <!-- Special Requests Notes -->
+                <div class="space-y-1.5">
+                    <span class="text-[8px] font-bold text-text-secondary uppercase tracking-[0.2em] block">Notes &
+                        Requests</span>
+                    <div class="bg-white/[0.02] border border-white/5 rounded-xl p-3 text-xs text-white leading-relaxed"
+                        id="card-requests">-</div>
+                </div>
+
+                <!-- Timeline Flow -->
+                <div class="space-y-2">
+                    <span class="text-[8px] font-bold text-text-secondary uppercase tracking-[0.2em] block">Live Status
+                        Flow</span>
+                    <div class="flex justify-between items-center px-4 py-2 bg-white/3 rounded-xl text-[10px]"
+                        id="card-status-timeline">
+                        <!-- Filled dynamically -->
+                    </div>
+                </div>
+
+                <!-- Table metadata information -->
+                <div class="border-t border-white/5 pt-4 grid grid-cols-2 gap-4 text-xs text-text-secondary">
+                    <div>
+                        <span class="text-[8px] uppercase tracking-wider">Current Table Status</span>
+                        <p class="text-white font-bold mt-0.5" id="card-table-status">-</p>
+                    </div>
+                    <div>
+                        <span class="text-[8px] uppercase tracking-wider">Table Capacity</span>
+                        <p class="text-white font-bold mt-0.5" id="card-table-capacity">-</p>
+                    </div>
+                </div>
+
+                <!-- Card Actions -->
+                <div class="flex flex-wrap gap-2 pt-2">
+                    <button id="card-btn-confirm"
+                        class="flex-1 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500 hover:text-white text-emerald-400 text-[10px] font-black uppercase tracking-wider transition-all">Confirm</button>
+                    <button id="card-btn-seat"
+                        class="flex-1 py-2.5 rounded-xl bg-primary/10 hover:bg-primary hover:text-white text-primary text-[10px] font-black uppercase tracking-wider transition-all">Seat</button>
+                    <button id="card-btn-cancel"
+                        class="flex-1 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 text-[10px] font-black uppercase tracking-wider transition-all">Cancel</button>
+                    <div class="w-full flex gap-2">
+                        <button id="card-btn-move"
+                            class="flex-1 py-2.5 rounded-xl bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-400 text-[10px] font-black uppercase tracking-wider transition-all">Move
+                            Table</button>
+                        <button id="card-btn-delete"
+                            class="flex-1 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600 hover:text-white text-red-500 text-[10px] font-black uppercase tracking-wider transition-all">Delete</button>
+                    </div>
+                    <!-- WhatsApp Confirmation Button -->
+                    <button id="card-btn-whatsapp"
+                        class="w-full py-2.5 rounded-xl bg-[#25D366]/10 hover:bg-[#25D366] hover:text-white text-[#25D366] text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 mt-2">
+                        Send WhatsApp Confirmation
                     </button>
                 </div>
             </div>
+
+            <!-- Details placeholder state -->
+            <div id="details-placeholder-card"
+                class="glass-card p-12 rounded-[2rem] flex flex-col items-center justify-center text-center text-text-secondary min-h-[300px]">
+                <span class="material-symbols-outlined text-4xl opacity-25 mb-3">info</span>
+                <p class="text-xs font-black uppercase tracking-widest opacity-60">Select a reservation</p>
+                <p class="text-[10px] opacity-40 mt-1">Click a row to load details.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Move Table Modal -->
+<div id="move-table-modal"
+    class="fixed inset-0 bg-black/80 flex items-center justify-center z-[999] opacity-0 pointer-events-none transition-all duration-300">
+    <div class="glass-card rounded-[2rem] border border-white/10 p-8 w-[400px] max-w-full space-y-6 text-left">
+        <div>
+            <h3 class="text-base font-bold text-white">Move Reservation</h3>
+            <p class="text-xs text-text-secondary">Select an available table to reassign.</p>
+        </div>
+        <div class="max-h-[300px] overflow-y-auto no-scrollbar pr-1 space-y-2" id="available-tables-list">
+            <!-- Render tables dynamically -->
+        </div>
+        <div class="flex gap-3 justify-end pt-2">
+            <button onclick="closeMoveTableModal()"
+                class="px-5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl text-[10px] font-black text-slate-300 uppercase tracking-wider">Cancel</button>
+        </div>
+    </div>
+</div>
+
+
+
+<!-- Right Click Custom Context Menu -->
+<div id="context-menu"
+    class="fixed bg-slate-900 border border-white/10 rounded-2xl py-2 w-48 shadow-2xl z-[9999] opacity-0 pointer-events-none transition-all duration-150 text-left">
+    <button onclick="handleContextAction('open')"
+        class="w-full px-4 py-2 hover:bg-white/5 text-[11px] text-white flex items-center gap-2"><span
+            class="material-symbols-outlined text-base">visibility</span> Open Details</button>
+    <button onclick="handleContextAction('confirm')"
+        class="w-full px-4 py-2 hover:bg-white/5 text-[11px] text-white flex items-center gap-2"><span
+            class="material-symbols-outlined text-base">check</span> Confirm</button>
+    <button onclick="handleContextAction('seat')"
+        class="w-full px-4 py-2 hover:bg-white/5 text-[11px] text-white flex items-center gap-2"><span
+            class="material-symbols-outlined text-base">chair</span> Seat Guest</button>
+    <button onclick="handleContextAction('move')"
+        class="w-full px-4 py-2 hover:bg-white/5 text-[11px] text-white flex items-center gap-2"><span
+            class="material-symbols-outlined text-base">swap_horiz</span> Move Table</button>
+    <button onclick="handleContextAction('delete')"
+        class="w-full px-4 py-2 hover:bg-white/5 text-[11px] text-red-400 flex items-center gap-2"><span
+            class="material-symbols-outlined text-base text-red-400">delete</span> Delete</button>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let allReservations = [];
+    let currentFilter = 'all';
+    let searchQuery = '';
+    let selectedResIds = [];
+    let activeSelectedResId = null;
+    let productsList = [];
+    let packsList = [];
+    let activeLayout = null;
+    let allTables = [];
+    let blueprintsList = [];
+
+    // Pagination variables
+    let currentPage = 1;
+    const pageSize = 10;
+
+    // Auto Refresh stats
+    let lastUpdatedTime = new Date();
+    let autoRefreshTimer = null;
+    let timeElapsedTimer = null;
+
+    // Layout/Blueprints Cache
+    let blueprintsCache = {};
+
+    // Color maps for sources
+    const sourceStyles = {
+        web: { bg: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400', label: 'Website' },
+        phone: { bg: 'bg-green-500/10 border-green-500/20 text-green-400', label: 'Phone' },
+        admin: { bg: 'bg-amber-500/10 border-amber-500/20 text-amber-400', label: 'Walk-In' },
+        api: { bg: 'bg-purple-500/10 border-purple-500/20 text-purple-400', label: 'WordPress API' }
+    };
+
+    const statusStyles = {
+        pending: { bg: 'bg-blue-500/10', text: 'text-blue-400', icon: 'pending', display: 'Pending' },
+        confirmed: { bg: 'bg-emerald-500/10', text: 'text-emerald-400', icon: 'check_circle', display: 'Confirmed' },
+        seated: { bg: 'bg-orange-500/10', text: 'text-orange-400', icon: 'chair', display: 'Seated' },
+        completed: { bg: 'bg-white/5', text: 'text-text-secondary', icon: 'done_all', display: 'Completed' },
+        cancelled: { bg: 'bg-red-500/10', text: 'text-red-400', icon: 'cancel', display: 'Cancelled' },
+        no_show: { bg: 'bg-gray-500/10', text: 'text-gray-400', icon: 'person_off', display: 'No Show' },
+    };
+
+    const CSRF = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+    // smart notifications system
+    function showNotification(message, type = 'info') {
+        const container = document.getElementById('sr-toast-container');
+        const toast = document.createElement('div');
+        toast.className = `sr-notification ${type}`;
+
+        let icon = 'info';
+        if (type === 'success') icon = 'check_circle';
+        if (type === 'error') icon = 'error';
+        if (type === 'warning') icon = 'warning';
+
+        toast.innerHTML = `
+            <span class="material-symbols-outlined text-lg">${icon}</span>
+            <div class="flex-1 flex flex-col justify-start">
+                <p class="text-[9px] font-black uppercase tracking-wider">${type}</p>
+                <p class="text-[11px] font-semibold opacity-90 mt-0.5">${message}</p>
+            </div>
+            <button onclick="this.parentElement.remove()" class="opacity-50 hover:opacity-100 flex-shrink-0 ml-1"><span class="material-symbols-outlined text-sm">close</span></button>
         `;
-    });
-}
+        container.appendChild(toast);
 
-function filterStatus(s) {
-    currentFilter = s;
-    const filtered = s === 'all' ? allReservations : allReservations.filter(r => r.status === s);
-    renderReservations(filtered);
-}
+        // Trigger show animation
+        setTimeout(() => toast.classList.add('show'), 10);
 
-
-async function changeStatus(id, newStatus) {
-    await fetch(`/api/reservations/${id}/status/`, {
-        method: 'PATCH',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': getCookie('csrftoken'),
-        },
-        body: JSON.stringify({ status: newStatus }),
-    });
-    loadReservations();
-}
-
-async function loadReservations() {
-    const res = await fetch('/api/reservations/?ordering=date,start_time', {
-        credentials: 'same-origin'
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-        console.error("Fetch failed", data);
-        allReservations = [];
-    } else {
-        allReservations = data.results || (Array.isArray(data) ? data : []);
+        // Auto close
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 300);
+        }, 5000);
     }
 
-    
-    document.getElementById('res-loading').classList.add('hidden');
-    filterStatus(currentFilter);
-}
+    // Toggle advanced filters collapse bar
+    function toggleAdvancedFilters() {
+        const panel = document.getElementById('advanced-filters-panel');
+        panel.classList.toggle('hidden');
+    }
+
+    function clearAdvancedFilters() {
+        document.getElementById('filter-date-start').value = '';
+        document.getElementById('filter-date-end').value = '';
+        document.getElementById('filter-layout').value = '';
+        document.getElementById('filter-source').value = '';
+        document.getElementById('filter-guest-type').value = 'all';
+        currentPage = 1;
+        filterData();
+    }
+
+    // Search and filter operations
+    function handleSearch(val) {
+        searchQuery = val.toLowerCase();
+        currentPage = 1;
+        filterData();
+    }
+
+    function filterStatus(s) {
+        currentFilter = s;
+        currentPage = 1;
+        document.querySelectorAll('.status-btn').forEach(btn => {
+            btn.classList.remove('active-filter', 'bg-white/5', 'text-white');
+            btn.classList.add('text-text-secondary');
+            const text = btn.textContent.toLowerCase();
+            if (text.includes(s) || (s === 'all' && text.includes('all'))) {
+                btn.classList.add('active-filter', 'bg-white/5', 'text-white');
+                btn.classList.remove('text-text-secondary');
+            }
+        });
+        filterData();
+    }
+
+    function filterData() {
+        let filtered = allReservations;
+
+        // Status filter
+        if (currentFilter !== 'all') {
+            filtered = filtered.filter(r => r.status === currentFilter);
+        }
+
+        // Advanced filter values
+        const dateStart = document.getElementById('filter-date-start').value;
+        const dateEnd = document.getElementById('filter-date-end').value;
+        const layoutId = document.getElementById('filter-layout').value;
+        const sourceVal = document.getElementById('filter-source').value;
+        const guestType = document.getElementById('filter-guest-type').value;
+
+        if (dateStart) {
+            filtered = filtered.filter(r => r.date >= dateStart);
+        }
+        if (dateEnd) {
+            filtered = filtered.filter(r => r.date <= dateEnd);
+        }
+        if (layoutId) {
+            filtered = filtered.filter(r => r.table && r.table.layout == layoutId);
+        }
+        if (sourceVal) {
+            filtered = filtered.filter(r => r.source === sourceVal);
+        }
+        if (guestType === 'vip') {
+            filtered = filtered.filter(r => isVipGuest(r.client));
+        } else if (guestType === 'repeat') {
+            filtered = filtered.filter(r => isRepeatGuest(r.client));
+        }
+
+        // Search improvements
+        if (searchQuery) {
+            filtered = filtered.filter(r => {
+                const guestName = r.client.full_name.toLowerCase();
+                const guestEmail = (r.client.email || '').toLowerCase();
+                const guestPhone = (r.client.phone || '').toLowerCase();
+                const resIdStr = String(r.id);
+                const tableLabel = (r.table ? r.table.label : '').toLowerCase();
+                const layoutName = (r.table ? r.table.layout_name : '').toLowerCase();
+                const packName = (r.pack_name || '').toLowerCase();
+                const notes = (r.special_requests || '').toLowerCase();
+
+                const productMatch = r.products ? r.products.some(pid => {
+                    const prod = productsList.find(p => p.id === pid);
+                    return prod && prod.name.toLowerCase().includes(searchQuery);
+                }) : false;
+
+                return guestName.includes(searchQuery) ||
+                    guestEmail.includes(searchQuery) ||
+                    guestPhone.includes(searchQuery) ||
+                    resIdStr.includes(searchQuery) ||
+                    tableLabel.includes(searchQuery) ||
+                    layoutName.includes(searchQuery) ||
+                    packName.includes(searchQuery) ||
+                    notes.includes(searchQuery) ||
+                    productMatch;
+            });
+        }
+
+        const totalItems = filtered.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        if (currentPage > totalPages) currentPage = totalPages;
+        const startIdx = (currentPage - 1) * pageSize;
+        const paginatedList = filtered.slice(startIdx, startIdx + pageSize);
+
+        renderReservations(paginatedList);
+        renderPaginationControls(totalItems, totalPages);
+    }
+
+    function renderPaginationControls(totalItems, totalPages) {
+        const infoEl = document.getElementById('pagination-info');
+        const pagesEl = document.getElementById('pagination-pages');
+        const container = document.getElementById('pagination-controls');
+        
+        if (!infoEl || !pagesEl || !container) return;
+        
+        if (totalPages <= 1) {
+            container.classList.add('hidden');
+            return;
+        } else {
+            container.classList.remove('hidden');
+        }
+
+        const startIdx = (currentPage - 1) * pageSize + 1;
+        const endIdx = Math.min(currentPage * pageSize, totalItems);
+        infoEl.textContent = `Showing ${startIdx} to ${endIdx} of ${totalItems} entries`;
+
+        let html = '';
+        
+        // Previous Button
+        html += `
+            <button onclick="changePage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''} 
+                class="w-8 h-8 rounded-xl bg-white/5 text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center">
+                <span class="material-symbols-outlined text-base">chevron_left</span>
+            </button>
+        `;
+
+        // Calculate pages to show
+        let range = [];
+        let maxButtons = 5;
+        let startPage = Math.max(1, currentPage - 2);
+        let endPage = Math.min(totalPages, startPage + maxButtons - 1);
+        
+        if (endPage - startPage < maxButtons - 1) {
+            startPage = Math.max(1, endPage - maxButtons + 1);
+        }
+
+        // Ellipsis to first page
+        if (startPage > 1) {
+            html += `
+                <button onclick="changePage(1)" class="w-8 h-8 rounded-xl bg-white/5 text-text-secondary hover:bg-white/10 hover:text-white font-black text-[11px] transition-all flex items-center justify-center">1</button>
+            `;
+            if (startPage > 2) {
+                html += `<span class="text-white/30 text-xs px-1">...</span>`;
+            }
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            const isActive = i === currentPage;
+            const btnClass = isActive 
+                ? 'bg-primary text-white font-black shadow-lg shadow-primary/20' 
+                : 'bg-white/5 text-text-secondary hover:bg-white/10 hover:text-white font-semibold';
+            
+            html += `
+                <button onclick="changePage(${i})" class="w-8 h-8 rounded-xl ${btnClass} text-[11px] transition-all flex items-center justify-center">${i}</button>
+            `;
+        }
+
+        // Ellipsis to last page
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) {
+                html += `<span class="text-white/30 text-xs px-1">...</span>`;
+            }
+            html += `
+                <button onclick="changePage(${totalPages})" class="w-8 h-8 rounded-xl bg-white/5 text-text-secondary hover:bg-white/10 hover:text-white font-black text-[11px] transition-all flex items-center justify-center">${totalPages}</button>
+            `;
+        }
+
+        // Next Button
+        html += `
+            <button onclick="changePage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''} 
+                class="w-8 h-8 rounded-xl bg-white/5 text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center">
+                <span class="material-symbols-outlined text-base">chevron_right</span>
+            </button>
+        `;
+
+        pagesEl.innerHTML = html;
+    }
+
+    function changePage(page) {
+        currentPage = page;
+        filterData();
+    }
+
+    // Identify VIP Guest
+    function isVipGuest(client) {
+        const clientNotes = (client.notes || '').toLowerCase();
+        const reservationsCount = allReservations.filter(r => r.client.email === client.email).length;
+        const totalSpent = allReservations.filter(r => r.client.email === client.email)
+            .reduce((acc, r) => acc + parseFloat(r.total_price), 0);
+        return clientNotes.includes('vip') || reservationsCount >= 3 || totalSpent > 5000;
+    }
+
+    // Identify Repeat Guest
+    function isRepeatGuest(client) {
+        return allReservations.filter(r => r.client.email === client.email).length > 1;
+    }
+
+    // Fetch products & layouts lookup caches
+    async function loadLookupCaches() {
+        try {
+            const [prodsRes, layoutsRes] = await Promise.all([
+                fetch('/api/products/'),
+                fetch('/api/floor-plans/')
+            ]);
+            if (prodsRes.ok) {
+                const d = await prodsRes.json();
+                productsList = d.results || d;
+            }
+            if (layoutsRes.ok) {
+                const d = await layoutsRes.json();
+                blueprintsList = d.results || d;
+
+                // Populate filters
+                const filterLayoutSelect = document.getElementById('filter-layout');
+                filterLayoutSelect.innerHTML = '<option value="">All Salle</option>';
+                blueprintsList.forEach(bp => {
+                    filterLayoutSelect.innerHTML += `<option value="${bp.layout}">${bp.name}</option>`;
+                });
+            }
+        } catch (e) {
+            console.error("Failed to load Lookup metadata", e);
+        }
+    }
+
+    // Skeletons rendering
+    function renderSkeletons() {
+        const tbody = document.getElementById('res-body');
+        tbody.innerHTML = '';
+        for (let i = 0; i < 5; i++) {
+            tbody.innerHTML += `
+            <tr class="animate-pulse border-b border-white/5">
+                <td class="w-12 px-6 py-5">
+                    <div class="w-4 h-4 bg-white/5 rounded"></div>
+                </td>
+                <td class="px-6 py-5 flex items-center gap-5">
+                    <div class="w-12 h-12 rounded-2xl bg-white/5"></div>
+                    <div class="space-y-2">
+                        <div class="h-3 bg-white/10 rounded w-28"></div>
+                        <div class="h-2 bg-white/5 rounded w-20"></div>
+                    </div>
+                </td>
+                <td class="px-6 py-5"><div class="h-3 bg-white/5 rounded w-10 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-5 bg-white/5 rounded-xl w-14 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-3 bg-white/5 rounded w-16 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-3 bg-white/5 rounded w-8 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-3 bg-white/5 rounded w-16 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-6 bg-white/5 rounded-full w-20 mx-auto"></div></td>
+                <td class="px-6 py-5"><div class="h-8 bg-white/5 rounded-xl w-16 ml-auto"></div></td>
+            </tr>`;
+        }
+    }
+
+    // Render reservations table
+    function renderReservations(list) {
+        const tbody = document.getElementById('res-body');
+        const empty = document.getElementById('res-empty');
+        const tableContainer = document.getElementById('res-table-container');
+
+        tbody.innerHTML = '';
+
+        if (list.length === 0) {
+            tableContainer.classList.add('hidden');
+            empty.classList.remove('hidden');
+            updateBulkActionBarVisibility();
+            return;
+        }
+
+        tableContainer.classList.remove('hidden');
+        empty.classList.add('hidden');
+
+        list.forEach(r => {
+            const style = statusStyles[r.status] || statusStyles.pending;
+            const srcStyle = sourceStyles[r.source] || { bg: 'bg-white/5 border-white/10 text-white', label: r.source_display };
+            const name = r.client.full_name || r.client.first_name || 'Guest';
+            const parts = name.trim().split(/\s+/);
+            let initials = '';
+
+            if (parts.length >= 2) {
+                initials = parts[0][0] + parts[parts.length - 1][0];
+            } else {
+                initials = name.substring(0, 2);
+            }
+            initials = initials.toUpperCase();
+
+            const isChecked = selectedResIds.includes(r.id) ? 'checked' : '';
+            const isRowSelected = activeSelectedResId === r.id ? 'row-selected' : '';
+
+            // Render table row
+            tbody.innerHTML += `
+            <tr class="group hover:bg-white/[0.03] transition-all duration-300 cursor-pointer ${isRowSelected}" 
+                onclick="handleRowClick(event, ${r.id})"
+                oncontextmenu="handleRowContextMenu(event, ${r.id})"
+                data-row-id="${r.id}">
+                <td class="w-12 px-6 py-5 text-center" onclick="event.stopPropagation()">
+                    <input type="checkbox" class="res-checkbox rounded border-white/10 bg-black/40 text-primary focus:ring-primary" 
+                        value="${r.id}" ${isChecked} onchange="toggleSelectRow(${r.id}, this.checked)">
+                </td>
+                <td class="px-6 py-5">
+                    <div class="flex items-center gap-5">
+                        <div class="w-12 h-12 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-center text-xs font-black text-primary uppercase">${initials}</div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <p class="text-xs font-black text-white leading-none">${r.client.full_name}</p>
+                                ${isVipGuest(r.client) ? `<span class="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[8px] font-bold uppercase tracking-wider border border-primary/20">VIP</span>` : ''}
+                            </div>
+                            ${r.client.phone ? `<a href="tel:${r.client.phone}" class="flex items-center gap-1 text-[10px] font-bold text-primary/80 hover:text-primary transition-colors mt-1 mb-1"><span class="material-symbols-outlined" style="font-size:11px">call</span>${r.client.phone}</a>` : ''}
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="px-2 py-0.5 rounded-lg border text-[8px] font-black uppercase tracking-wider ${srcStyle.bg}">${srcStyle.label}</span>
+                                ${r.special_requests ? `<span class="w-1 h-1 rounded-full bg-primary/40"></span><span class="text-[8px] font-bold text-primary uppercase tracking-widest">Special Request</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                </td>
+                <td class="px-6 py-5 text-center font-bold text-xs text-white">${r.start_time.slice(0, 5)}</td>
+                <td class="px-6 py-5 text-center">
+                    <span class="px-3 py-1 bg-white/5 rounded-lg text-[9px] font-black text-text-primary uppercase tracking-widest border border-white/5">${r.party_size} Pax</span>
+                </td>
+                <td class="px-6 py-5 text-center">
+                    <p class="text-[9px] font-bold text-text-secondary uppercase tracking-[0.2em] opacity-60">${r.table ? r.table.layout_name : '—'}</p>
+                </td>
+                <td class="px-6 py-5 text-center">
+                    <span class="text-xs font-black text-white uppercase">${r.table ? r.table.label : 'N/A'}</span>
+                </td>
+                <td class="px-6 py-5 text-center">
+                    <span class="text-[10px] font-black text-primary">${parseFloat(r.total_price).toFixed(2)} DH</span>
+                </td>
+                <td class="px-6 py-5">
+                    <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl ${style.bg} ${style.text}">
+                        <span class="material-symbols-outlined text-[12px]" style="font-variation-settings: 'FILL' 1;">${style.icon}</span>
+                        <span class="text-[9px] font-black uppercase tracking-widest">${r.status_display}</span>
+                    </div>
+                </td>
+                <td class="px-8 py-5 text-right" onclick="event.stopPropagation()">
+                    <div class="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-2 group-hover:translate-x-0">
+                        ${r.status === 'pending' ? `<button onclick="changeStatus(${r.id}, 'confirmed')" class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white transition-all flex items-center justify-center shadow-lg shadow-emerald-500/10"><span class="material-symbols-outlined text-sm">check</span></button>` : ''}
+                        ${r.status === 'confirmed' ? `<button onclick="changeStatus(${r.id}, 'seated')" class="w-8 h-8 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition-all flex items-center justify-center shadow-lg shadow-primary/10"><span class="material-symbols-outlined text-sm">chair</span></button>` : ''}
+                        <button onclick="deleteSingleReservation(${r.id})" class="w-8 h-8 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all flex items-center justify-center"><span class="material-symbols-outlined text-sm">delete</span></button>
+                    </div>
+                </td>
+            </tr>`;
+        });
+    }
+
+    // Handles row interaction, tooltip, and right-click
+    function handleRowClick(event, id) {
+        if (event.target.closest('input[type="checkbox"]') || event.target.closest('button')) {
+            return;
+        }
+
+        // Toggle selected styling on row
+        document.querySelectorAll('tr').forEach(row => row.classList.remove('row-selected'));
+        const activeRow = document.querySelector(`[data-row-id="${id}"]`);
+        if (activeRow) activeRow.classList.add('row-selected');
+
+        // Draw connection path
+        drawConnectionAnimation(activeRow, id);
+
+        selectReservation(id);
+    }
+
+    // SVG Connection Path Animator
+    function drawConnectionAnimation(rowEl, resId) {
+        const path = document.getElementById('active-connection-path');
+        const res = allReservations.find(r => r.id === resId);
+        if (!res || !res.table) {
+            path.setAttribute('d', '');
+            return;
+        }
+
+        // Wait brief delay to let layout load/render if changing blueprints
+        setTimeout(() => {
+            const tableNode = document.querySelector(`[data-bp-table-id="${res.table.id}"]`);
+            if (!rowEl || !tableNode) {
+                path.setAttribute('d', '');
+                return;
+            }
+
+            const rowRect = rowEl.getBoundingClientRect();
+            const tableRect = tableNode.getBoundingClientRect();
+
+            // Calculate control points
+            const startX = window.scrollX + rowRect.right - 200; // Offset left a bit into the row
+            const startY = window.scrollY + rowRect.top + rowRect.height / 2;
+            const endX = window.scrollX + tableRect.left;
+            const endY = window.scrollY + tableRect.top + tableRect.height / 2;
+
+            // Q/C-Curve path formulation
+            const controlX1 = startX + (endX - startX) * 0.4;
+            const controlY1 = startY;
+            const controlX2 = startX + (endX - startX) * 0.6;
+            const controlY2 = endY;
+
+            const pathString = `M ${startX} ${startY} C ${controlX1} ${controlY1}, ${controlX2} ${controlY2}, ${endX} ${endY}`;
+            path.setAttribute('d', pathString);
+
+            // Remove path after 2.5s for clean UI
+            setTimeout(() => {
+                path.setAttribute('d', '');
+            }, 2500);
+        }, 300);
+    }
+
+    // Right-Click Context Menu Implementation
+    let rightClickedResId = null;
+
+    function handleRowContextMenu(event, id) {
+        event.preventDefault();
+        rightClickedResId = id;
+
+        const menu = document.getElementById('context-menu');
+        menu.style.left = `${event.clientX}px`;
+        menu.style.top = `${event.clientY}px`;
+        menu.classList.add('context-menu-open');
+    }
+
+    document.addEventListener('click', () => {
+        document.getElementById('context-menu').classList.remove('context-menu-open');
+    });
+
+    async function handleContextAction(action) {
+        if (!rightClickedResId) return;
+        const resId = rightClickedResId;
+
+        if (action === 'open') {
+            selectReservation(resId);
+        } else if (action === 'confirm') {
+            await changeStatus(resId, 'confirmed');
+        } else if (action === 'seat') {
+            await changeStatus(resId, 'seated');
+        } else if (action === 'move') {
+            openMoveTableModal(resId);
+        } else if (action === 'delete') {
+            await deleteSingleReservation(resId);
+        }
+    }
 
 
-document.addEventListener('DOMContentLoaded', loadReservations);
+
+    // Bulk selection logic
+    function toggleSelectRow(id, checked) {
+        if (checked) {
+            if (!selectedResIds.includes(id)) selectedResIds.push(id);
+        } else {
+            selectedResIds = selectedResIds.filter(val => val !== id);
+        }
+        updateBulkActionBarVisibility();
+    }
+
+    function toggleSelectAll(checked) {
+        const checkboxes = document.querySelectorAll('.res-checkbox');
+        selectedResIds = [];
+        checkboxes.forEach(cb => {
+            cb.checked = checked;
+            const id = parseInt(cb.value);
+            if (checked && !selectedResIds.includes(id)) {
+                selectedResIds.push(id);
+            }
+        });
+        updateBulkActionBarVisibility();
+    }
+
+    function updateBulkActionBarVisibility() {
+        const bar = document.getElementById('bulk-action-bar');
+        const countSpan = document.getElementById('bulk-select-count');
+        const masterCb = document.getElementById('select-all-res');
+
+        if (selectedResIds.length > 0) {
+            countSpan.textContent = `${selectedResIds.length} Selected`;
+            bar.style.opacity = '1';
+            bar.style.pointerEvents = 'auto';
+            bar.style.transform = 'translate(-50%, 0)';
+        } else {
+            bar.style.opacity = '0';
+            bar.style.pointerEvents = 'none';
+            bar.style.transform = 'translate(-50%, 1rem)';
+            if (masterCb) masterCb.checked = false;
+        }
+    }
+
+    // Bulk actions
+    async function bulkChangeStatus(newStatus) {
+        if (!selectedResIds.length) return;
+        let successCount = 0;
+        for (const id of selectedResIds) {
+            try {
+                const res = await fetch(`/api/reservations/${id}/status/`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': CSRF
+                    },
+                    body: JSON.stringify({ status: newStatus })
+                });
+                if (res.ok) successCount++;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        showNotification(`Status updated of ${successCount} reservation(s).`, 'success');
+        selectedResIds = [];
+        updateBulkActionBarVisibility();
+        await loadReservations();
+    }
+
+    async function bulkDelete() {
+        if (!selectedResIds.length) return;
+        const confirm = await showConfirm(`Are you sure you want to delete ${selectedResIds.length} reservation(s)?`);
+        if (!confirm) return;
+
+        let successCount = 0;
+        for (const id of selectedResIds) {
+            try {
+                const res = await fetch(`/api/reservations/${id}/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': CSRF }
+                });
+                if (res.ok) successCount++;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        showNotification(`Deleted ${successCount} reservation(s).`, 'success');
+        selectedResIds = [];
+        updateBulkActionBarVisibility();
+        await loadReservations();
+    }
+
+    function bulkExport() {
+        const filteredList = allReservations.filter(r => selectedResIds.includes(r.id));
+        exportToCSV(filteredList);
+    }
+
+    // Single action functions
+    async function changeStatus(id, newStatus) {
+        try {
+            const res = await fetch(`/api/reservations/${id}/status/`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': CSRF
+                },
+                body: JSON.stringify({ status: newStatus })
+            });
+            if (res.ok) {
+                showNotification(`Reservation status updated to ${newStatus}.`, 'success');
+                if (activeSelectedResId === id) {
+                    selectReservation(id); // Refresh card details
+                }
+                await loadReservations(true);
+            } else {
+                showNotification('Failed to update status.', 'error');
+            }
+        } catch (e) {
+            showNotification('Network error occurred.', 'error');
+        }
+    }
+
+    async function deleteSingleReservation(id) {
+        const confirm = await showConfirm('Are you sure you want to delete this reservation?');
+        if (!confirm) return;
+        try {
+            const res = await fetch(`/api/reservations/${id}/`, {
+                method: 'DELETE',
+                headers: { 'X-CSRFToken': CSRF }
+            });
+            if (res.ok) {
+                showNotification('Reservation deleted successfully.', 'success');
+                if (activeSelectedResId === id) {
+                    activeSelectedResId = null;
+                    document.getElementById('customer-details-card').classList.add('hidden');
+                    document.getElementById('details-placeholder-card').classList.remove('hidden');
+                }
+                await loadReservations();
+            } else {
+                showNotification('Failed to delete reservation.', 'error');
+            }
+        } catch (e) {
+            showNotification('Network error occurred.', 'error');
+        }
+    }
+
+    // Main Selection & Synchronization Flow
+    async function selectReservation(id) {
+        const res = allReservations.find(r => r.id === id);
+        if (!res) return;
+
+        activeSelectedResId = id;
+
+        // Hide placeholder, show card
+        document.getElementById('details-placeholder-card').classList.add('hidden');
+        document.getElementById('customer-details-card').classList.remove('hidden');
+
+        // Layout (Salle) Autoload
+        if (res.table && res.table.layout) {
+            const newLayoutId = res.table.layout;
+
+            // Performance check: Only load a different blueprint if reservation belongs to another layout
+            if (!activeLayout || activeLayout.id !== newLayoutId) {
+                await loadLayoutBlueprint(newLayoutId);
+            }
+        }
+
+        // Fill Customer Details Card
+        fillCustomerCard(res);
+    }
+
+    // Load and cache Layout blueprints
+    async function loadLayoutBlueprint(layoutId) {
+        if (blueprintsCache[layoutId]) {
+            activeLayout = blueprintsCache[layoutId];
+            allTables = activeLayout.tables || [];
+            updateBlueprintPanel();
+            return;
+        }
+
+        try {
+            // Fetch from API
+            const res = await fetch(`/api/floor-plans/${layoutId}/`);
+            if (res.ok) {
+                const data = await res.json();
+                activeLayout = data;
+                allTables = data.tables || [];
+                // Store in cache
+                blueprintsCache[layoutId] = data;
+                updateBlueprintPanel();
+            }
+        } catch (e) {
+            console.error("Failed to load blueprint", layoutId, e);
+        }
+    }
+
+    function updateBlueprintPanel() {
+        if (!activeLayout) return;
+        const nameEl = document.getElementById('blueprint-layout-name');
+        if (nameEl) nameEl.textContent = activeLayout.name;
+        const bgEl = document.getElementById('blueprint-bg');
+        if (bgEl) bgEl.style.backgroundImage = `url(${activeLayout.image})`;
+        renderBlueprint();
+    }
+
+    // Table centering, panning and zooming implementation
+    function highlightAndCenterTable(tableId) {
+        // Highlight corresponding table node
+        document.querySelectorAll('.fp-table-node').forEach(node => node.classList.remove('selected-highlight'));
+
+        const tableNode = document.querySelector(`[data-bp-table-id="${tableId}"]`);
+        if (!tableNode) return;
+
+        tableNode.classList.add('selected-highlight');
+
+        // Auto Center: retrieve position coordinates
+        const tableObj = allTables.find(t => t.id === tableId);
+        if (!tableObj) return;
+
+        const container = document.getElementById('blueprint-inner-container');
+
+        // Center calculation
+        const tx = tableObj.pos_x + (tableObj.width / 2);
+        const ty = tableObj.pos_y + (tableObj.height / 2);
+
+        const scale = 2.0; // Perfect zoom level
+        const dx = (50 - tx) * scale;
+        const dy = (50 - ty) * scale;
+
+        // Apply smooth CSS transition transformation
+        container.style.transform = `scale(${scale}) translate(${dx}%, ${dy}%)`;
+    }
+
+    function resetBlueprintViewport() {
+        const container = document.getElementById('blueprint-inner-container');
+        if (container) {
+            container.style.transform = 'scale(1) translate(0, 0)';
+        }
+    }
+
+    function showBlueprintPlaceholder(show) {
+        const placeholder = document.getElementById('blueprint-placeholder');
+        if (placeholder) {
+            if (show) {
+                placeholder.classList.remove('opacity-0', 'pointer-events-none');
+            } else {
+                placeholder.classList.add('opacity-0', 'pointer-events-none');
+            }
+        }
+    }
+
+    function showTableTooltip(tableObj, res) {
+        const tooltip = document.getElementById('blueprint-tooltip');
+        if (!tooltip) return;
+
+        if (!tableObj || !res) {
+            tooltip.style.opacity = '0';
+            tooltip.style.transform = 'translate(-50%, -100%) translateY(0)';
+            return;
+        }
+
+        const guestName = res.client.full_name;
+        const tableLabel = tableObj.label;
+        const guestsCount = res.party_size;
+        const resTime = res.start_time.slice(0, 5);
+        const statusText = res.status.toUpperCase();
+
+        tooltip.innerHTML = `
+            <div class="space-y-1 text-left">
+                <div class="flex justify-between border-b border-white/5 pb-1 mb-1">
+                    <span class="font-extrabold text-primary">Guest: ${guestName}</span>
+                </div>
+                <div><span class="opacity-60">Table:</span> <span class="font-bold">${tableLabel}</span></div>
+                <div><span class="opacity-60">Guests:</span> <span class="font-bold">${guestsCount}</span></div>
+                <div><span class="opacity-60">Time:</span> <span class="font-bold">${resTime}</span></div>
+                <div class="flex items-center gap-1.5 mt-1 pt-1 border-t border-white/5">
+                    <span class="w-1.5 h-1.5 rounded-full ${res.status === 'seated' ? 'bg-orange-500' : 'bg-emerald-500'}"></span>
+                    <span class="font-black tracking-widest text-[8px] uppercase">${statusText}</span>
+                </div>
+            </div>
+        `;
+
+        tooltip.style.left = `${tableObj.pos_x + (tableObj.width / 2)}%`;
+        tooltip.style.top = `${tableObj.pos_y}%`;
+        tooltip.style.opacity = '1';
+        tooltip.style.transform = 'translate(-50%, -100%) translateY(-10px)';
+    }
+
+    // Populate Details Card
+    function fillCustomerCard(res) {
+        // Initials Avatar
+        const nameParts = res.client.full_name.trim().split(/\s+/);
+        let init = nameParts.length >= 2 ? nameParts[0][0] + nameParts[nameParts.length - 1][0] : nameParts[0].substring(0, 2);
+        document.getElementById('card-avatar').innerText = init.toUpperCase();
+
+        document.getElementById('card-profile-name').innerText = res.client.full_name;
+        document.getElementById('card-profile-email').innerText = res.client.email || 'No Email';
+        document.getElementById('card-profile-phone').innerText = res.client.phone || 'No Phone';
+        document.getElementById('card-res-id').innerText = `RESERVATION #${res.id}`;
+
+        // VIP / Repeat Badge
+        const vipBadge = document.getElementById('card-vip-badge');
+        if (isVipGuest(res.client)) {
+            vipBadge.classList.remove('hidden');
+        } else {
+            vipBadge.classList.add('hidden');
+        }
+
+        // Status Badge
+        const style = statusStyles[res.status] || statusStyles.pending;
+        document.getElementById('card-status-badge').innerHTML = `
+            <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl ${style.bg} ${style.text}">
+                <span class="material-symbols-outlined text-[12px]" style="font-variation-settings: 'FILL' 1;">${style.icon}</span>
+                <span class="text-[9px] font-black uppercase tracking-widest">${res.status_display}</span>
+            </div>
+        `;
+
+        // Special Requests Badges & tags
+        const tagsList = document.getElementById('card-tags-list');
+        tagsList.innerHTML = '';
+        const requests = (res.special_requests || '').toLowerCase();
+        const clientNotes = (res.client.notes || '').toLowerCase();
+
+        if (isVipGuest(res.client)) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[9px] font-black uppercase tracking-wider">★ VIP Client</span>`;
+        }
+        if (isRepeatGuest(res.client)) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[9px] font-black uppercase tracking-wider">Repeat Customer</span>`;
+        }
+        if (requests.includes('birthday') || requests.includes('anniversaire')) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[9px] font-black uppercase tracking-wider">🎂 Birthday Celebration</span>`;
+        }
+        if (requests.includes('window') || requests.includes('fenêtre')) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[9px] font-black uppercase tracking-wider">🪟 Window Seat Request</span>`;
+        }
+        if (requests.includes('allergy') || requests.includes('allergie') || requests.includes('gluten') || clientNotes.includes('allergy')) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-red-500/10 border border-red-500/20 text-red-400 text-[9px] font-black uppercase tracking-wider">⚠️ Critical Allergy Alert</span>`;
+        }
+        if (requests.includes('smoking') || requests.includes('fumeur')) {
+            tagsList.innerHTML += `<span class="px-2.5 py-0.5 rounded-md bg-slate-500/10 border border-slate-500/20 text-slate-300 text-[9px] font-black uppercase tracking-wider">🚬 Smoking Section</span>`;
+        }
+
+        // Details grid values
+        document.getElementById('card-party-time').innerHTML = `${res.party_size} Pax &nbsp;•&nbsp; ${res.date} at <strong class="text-white">${res.start_time.slice(0, 5)}</strong>`;
+        document.getElementById('card-table-salle').innerHTML = res.table ? `Table <strong class="text-white">${res.table.label}</strong> (${res.table.layout_name})` : 'N/A';
+
+        // Guest Metrics Calculations
+        const guestBookings = allReservations.filter(r => r.client.email === res.client.email);
+        document.getElementById('card-guest-bookings').innerText = guestBookings.length;
+
+        const totalSpent = guestBookings.reduce((acc, curr) => acc + parseFloat(curr.total_price), 0);
+        document.getElementById('card-guest-spend').innerText = `${totalSpent.toFixed(0)} DH`;
+
+        // Find favorite table
+        const tbls = guestBookings.map(r => r.table ? r.table.label : null).filter(Boolean);
+        const favTbl = tbls.length ? tbls.sort((a, b) => tbls.filter(v => v === a).length - tbls.filter(v => v === b).length).pop() : '-';
+        document.getElementById('card-guest-fav-table').innerText = favTbl;
+
+        // Avg Party Size
+        const avgSize = guestBookings.length ? Math.round(guestBookings.reduce((acc, curr) => acc + curr.party_size, 0) / guestBookings.length) : 0;
+        document.getElementById('card-guest-avg-size').innerText = avgSize;
+
+        // Pack Details
+        document.getElementById('card-pack-name').innerText = res.pack_name || 'None';
+
+        // Get pack price from product cache
+        document.getElementById('card-pack-price').innerText = `${parseFloat(res.total_price).toFixed(2)} DH`;
+        document.getElementById('card-total-price').innerText = `${parseFloat(res.total_price).toFixed(2)} DH`;
+
+        // Render products list in card
+        const cardProds = document.getElementById('card-products-list');
+        cardProds.innerHTML = '';
+        if (res.products && res.products.length > 0) {
+            res.products.forEach(pid => {
+                const prod = productsList.find(p => p.id === pid);
+                if (prod) {
+                    cardProds.innerHTML += `<div class="flex justify-between items-center py-0.5 text-text-secondary">
+                        <span>• ${prod.name}</span>
+                        <span>${parseFloat(prod.price).toFixed(2)} DH</span>
+                    </div>`;
+                }
+            });
+        } else {
+            cardProds.innerHTML = '<span class="text-text-secondary/50 italic text-[11px]">No products assigned</span>';
+        }
+
+        // Requests Notes
+        document.getElementById('card-requests').innerText = res.special_requests || 'No special requests provided.';
+
+        // Live Status Flow / Progress Steps
+        const timeline = document.getElementById('card-status-timeline');
+        timeline.innerHTML = '';
+
+        const steps = ['pending', 'confirmed', 'seated', 'completed'];
+        const currentStepIdx = steps.indexOf(res.status);
+
+        steps.forEach((step, idx) => {
+            let stepColor = 'text-slate-500';
+            if (idx <= currentStepIdx) {
+                stepColor = step === 'seated' ? 'text-orange-400 font-extrabold' : 'text-emerald-400 font-extrabold';
+            }
+            if (res.status === 'cancelled') {
+                stepColor = idx === 0 ? 'text-red-400 font-extrabold' : 'text-slate-600 line-through';
+            }
+
+            timeline.innerHTML += `<span class="${stepColor} capitalize">${step}</span>`;
+            if (idx < steps.length - 1) {
+                timeline.innerHTML += `<span class="text-white/10">•</span>`;
+            }
+        });
+
+        // Table Metadata
+        document.getElementById('card-table-status').innerText = res.table ? res.table.status : 'N/A';
+        document.getElementById('card-table-capacity').innerText = res.table ? `${res.table.seats} Guests Max` : 'N/A';
+
+        // Action Handlers for details card buttons
+        document.getElementById('card-btn-confirm').onclick = () => changeStatus(res.id, 'confirmed');
+        document.getElementById('card-btn-seat').onclick = () => changeStatus(res.id, 'seated');
+        document.getElementById('card-btn-cancel').onclick = () => changeStatus(res.id, 'cancelled');
+        document.getElementById('card-btn-move').onclick = () => openMoveTableModal(res.id);
+        document.getElementById('card-btn-delete').onclick = () => deleteSingleReservation(res.id);
+        document.getElementById('card-btn-whatsapp').onclick = () => sendWhatsAppConfirmation(res);
+    }
+
+    function sendWhatsAppConfirmation(res) {
+        if (!res || !res.client) return;
+        const phone = res.client.phone;
+        if (!phone) {
+            showNotification('No valid phone number associated with this guest.', 'warning');
+            return;
+        }
+
+        // Clean phone number (digits and optional leading +)
+        const cleanedPhone = phone.replace(/[^\d+]/g, '');
+        const guestName = res.client.full_name;
+        const resDate = res.date;
+        const resTime = res.start_time.slice(0, 5);
+        const partySize = res.party_size;
+        const tableLabel = res.table ? res.table.label : 'N/A';
+        const layoutName = res.table ? res.table.layout_name : 'N/A';
+
+        // Message Template
+        const message = `Hello ${guestName},\n\nYour reservation has been confirmed.\n\nDetails:\n📅 Date: ${resDate}\n⏰ Time: ${resTime}\n👥 Party: ${partySize} Pax\n📍 Table: ${tableLabel} (${layoutName})\n\nWe look forward to welcoming you!\n- The Curator Team`;
+        const encodedMessage = encodeURIComponent(message);
+
+        // Open WhatsApp Web/API link
+        const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanedPhone}&text=${encodedMessage}`;
+        window.open(whatsappUrl, '_blank');
+        showNotification('WhatsApp confirmation opened.', 'success');
+    }
+
+    // Floor Plan overlay render helper
+    async function loadActiveLayout() {
+        try {
+            const res = await fetch('/api/layouts/active/');
+            if (res.ok) {
+                activeLayout = await res.json();
+                allTables = activeLayout.tables || [];
+
+                const nameEl = document.getElementById('blueprint-layout-name');
+                if (nameEl) nameEl.textContent = activeLayout.name;
+                const bgEl = document.getElementById('blueprint-bg');
+                if (bgEl) bgEl.style.backgroundImage = `url(${activeLayout.image})`;
+                renderBlueprint();
+            } else {
+                const nameEl = document.getElementById('blueprint-layout-name');
+                if (nameEl) nameEl.textContent = "No active layout found";
+            }
+        } catch (e) {
+            console.error("Failed to load active layout", e);
+        }
+    }
+
+    function renderBlueprint() {
+        const container = document.getElementById('blueprint-tables-container');
+        if (!container) return;
+        container.innerHTML = '';
+
+        allTables.forEach(t => {
+            const isReserved = allReservations.some(r =>
+                r.table && r.table.id === t.id &&
+                ['confirmed', 'seated'].includes(r.status)
+            );
+            const statusClass = isReserved ? 'border-red-500/50 bg-red-500/20 text-red-300' : 'border-white/10 bg-slate-900/90';
+
+            container.innerHTML += `
+                <div class="fp-table-node ${t.shape} ${statusClass}" 
+                     style="left: ${t.pos_x}%; top: ${t.pos_y}%; width: ${t.width}%; height: ${t.height}%;"
+                     onclick="handleBlueprintTableClick(${t.id})"
+                     data-bp-table-id="${t.id}">
+                     <span class="pointer-events-none text-[8px] font-black">${t.label}</span>
+                     <span class="pointer-events-none opacity-50 text-[7px]">${t.seats}P</span>
+                </div>
+            `;
+        });
+
+        updateOccupancyRate();
+    }
+
+    function handleBlueprintTableClick(tableId) {
+        const matchingRes = allReservations.find(r => r.table && r.table.id === tableId);
+        if (matchingRes) {
+            selectReservation(matchingRes.id);
+        } else {
+            const tableObj = allTables.find(t => t.id === tableId);
+            showNotification(`Table ${tableObj ? tableObj.label : tableId} is currently available.`, 'info');
+        }
+    }
+
+    function updateOccupancyRate() {
+        const total = allTables.length;
+        if (!total) return;
+
+        // Get local date
+        const today = new Date();
+        const year = today.getFullYear();
+        const month = String(today.getMonth() + 1).padStart(2, '0');
+        const day = String(today.getDate()).padStart(2, '0');
+        const todayStr = `${year}-${month}-${day}`;
+        const todayReservations = allReservations.filter(r => r.date === todayStr);
+
+        const reservedCount = allTables.filter(t =>
+            todayReservations.some(r => r.table && r.table.id === t.id && ['confirmed', 'seated'].includes(r.status))
+        ).length;
+
+        const rate = Math.round((reservedCount / total) * 100);
+        const badge = document.getElementById('blueprint-occupancy-badge');
+        if (badge) badge.textContent = `${rate}% Occupied`;
+        document.getElementById('stat-occupancy-txt').textContent = `${rate}%`;
+        document.getElementById('occupancy-progress').style.width = `${rate}%`;
+    }
+
+    // Revenue metrics calculation dashboard
+    function loadStats() {
+        // Get local date
+        const today = new Date();
+        const year = today.getFullYear();
+        const month = String(today.getMonth() + 1).padStart(2, '0');
+        const day = String(today.getDate()).padStart(2, '0');
+        const todayStr = `${year}-${month}-${day}`;
+        
+        const todayReservations = allReservations.filter(r => r.date === todayStr);
+
+        const revenue = todayReservations.filter(r => ['confirmed', 'seated', 'completed'].includes(r.status))
+            .reduce((acc, curr) => acc + (parseFloat(curr.total_price) || 0), 0);
+        document.getElementById('stat-revenue').textContent = revenue.toFixed(2);
+
+        const expectedCovers = todayReservations.reduce((acc, curr) => acc + curr.party_size, 0);
+        document.getElementById('stat-covers').textContent = expectedCovers;
+
+        const avgTicket = todayReservations.length ? (revenue / todayReservations.length) : 0;
+        document.getElementById('stat-avg-ticket').textContent = avgTicket.toFixed(2);
+
+        document.getElementById('stat-bookings').textContent = todayReservations.length;
+
+        // Pending and cancelled can either be for today or overall. Usually, it's for today.
+        const pending = todayReservations.filter(r => r.status === 'pending').length;
+        document.getElementById('stat-pending').textContent = pending;
+
+        const cancelledCount = todayReservations.filter(r => r.status === 'cancelled').length;
+        const rate = todayReservations.length ? Math.round((cancelledCount / todayReservations.length) * 100) : 0;
+        document.getElementById('stat-cancellations').textContent = `${rate}%`;
+
+        updateOccupancyRate();
+    }
+
+    // CSV File Exporter
+    function exportToCSV(list) {
+        if (!list.length) {
+            showNotification('No data selected to export.', 'warning');
+            return;
+        }
+
+        let csvContent = "data:text/csv;charset=utf-8,";
+        csvContent += "ID,Guest,Date,Time,Party Size,Table,Amount,Status,Source\n";
+
+        list.forEach(r => {
+            const row = [
+                r.id,
+                `"${r.client.full_name.replace(/"/g, '""')}"`,
+                r.date,
+                r.start_time,
+                r.party_size,
+                r.table ? r.table.label : 'N/A',
+                parseFloat(r.total_price).toFixed(2),
+                r.status,
+                r.source_display
+            ].join(",");
+            csvContent += row + "\n";
+        });
+
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", `reservations_export_${new Date().toISOString().split('T')[0]}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showNotification('CSV export complete.', 'success');
+    }
+
+    // Keyboard Shortcuts
+    document.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
+            return;
+        }
+
+        const activeId = activeSelectedResId || (selectedResIds.length === 1 ? selectedResIds[0] : null);
+        if (!activeId) return;
+
+        const key = e.key.toLowerCase();
+        if (key === 'c') {
+            changeStatus(activeId, 'confirmed');
+        } else if (key === 's') {
+            changeStatus(activeId, 'seated');
+        } else if (key === 'x') {
+            changeStatus(activeId, 'cancelled');
+        } else if (e.key === 'Delete') {
+            deleteSingleReservation(activeId);
+        }
+    });
+
+    // API loading functions
+    async function loadReservations(silent = false) {
+        if (!silent) renderSkeletons();
+
+        try {
+            const res = await fetch('/api/reservations/?ordering=-date,-start_time&page_size=100', {
+                credentials: 'same-origin'
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                const freshReservations = data.results || (Array.isArray(data) ? data : []);
+
+                let hasChanges = false;
+                if (freshReservations.length !== allReservations.length) {
+                    hasChanges = true;
+                } else {
+                    for (let i = 0; i < freshReservations.length; i++) {
+                        if (JSON.stringify(freshReservations[i]) !== JSON.stringify(allReservations[i])) {
+                            hasChanges = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (hasChanges || !silent) {
+                    allReservations = freshReservations;
+                    filterData();
+                    loadStats();
+
+                    if (activeLayout) renderBlueprint();
+
+                    // Maintain selected reservation details active state
+                    if (activeSelectedResId) {
+                        const updatedRes = allReservations.find(r => r.id === activeSelectedResId);
+                        if (updatedRes) {
+                            selectReservation(activeSelectedResId);
+                        }
+                    }
+                }
+
+                lastUpdatedTime = new Date();
+                updateLiveStatusText();
+            }
+        } catch (e) {
+            console.error("Failed to load reservations", e);
+            if (!silent) showNotification('Network error: Failed to sync reservations.', 'error');
+        }
+    }
+
+    function updateLiveStatusText() {
+        const elapsed = Math.round((new Date() - lastUpdatedTime) / 1000);
+        document.getElementById('live-status-time').textContent = `Last updated ${elapsed} seconds ago`;
+    }
+
+    // DOM Lifecycles
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadLookupCaches();
+        await loadReservations();
+        await loadActiveLayout();
+
+        autoRefreshTimer = setInterval(() => loadReservations(true), 8000);
+        timeElapsedTimer = setInterval(updateLiveStatusText, 1000);
+    });
 </script>
 {% endblock %}

@@ -5,7 +5,7 @@ Provides a rich, filterable admin interface for all core models.
 
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import Layout, Table, Client, Reservation, IntegrationSource
+from .models import Layout, Table, Client, Reservation, IntegrationSource, Pack, PackCategory, Product, ProductCategory
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -102,6 +102,32 @@ class WebhookDeliveryAdmin(admin.ModelAdmin):
     search_fields = ('event_type', 'response_body')
 
 
+# ─── Packs Admin ──────────────────────────────────────────────────────────────
+
+@admin.register(PackCategory)
+class PackCategoryAdmin(admin.ModelAdmin):
+    list_display = ('name',)
+
+@admin.register(Pack)
+class PackAdmin(admin.ModelAdmin):
+    list_display = ('name', 'category', 'price', 'badge', 'is_active', 'bookings_count')
+    list_filter = ('is_active', 'category', 'badge')
+    search_fields = ('name', 'description')
+    list_editable = ('is_active',)
+
+# ─── Products Admin ───────────────────────────────────────────────────────────
+
+@admin.register(ProductCategory)
+class ProductCategoryAdmin(admin.ModelAdmin):
+    list_display = ('name',)
+
+@admin.register(Product)
+class ProductAdmin(admin.ModelAdmin):
+    list_display = ('name', 'category', 'price', 'is_active')
+    list_filter = ('is_active', 'category')
+    search_fields = ('name', 'description')
+    list_editable = ('is_active',)
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Reservation Admin
 # ─────────────────────────────────────────────────────────────────────────────
@@ -119,7 +145,7 @@ class ReservationAdmin(admin.ModelAdmin):
     fieldsets = (
         ('Booking Details', {
             'fields': ('client', 'table', 'date', 'start_time',
-                       'party_size', 'special_requests')
+                       'party_size', 'pack', 'products', 'special_requests')
         }),
         ('Status & Source', {
             'fields': ('status', 'source', 'integration_source', 'external_id')

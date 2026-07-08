@@ -1,237 +1,278 @@
 """
-ai_detection.py  —  Smart Reserve AI Detection Entrypoint  v2.0
-================================================================
-Orchestrates the full two-stage hybrid pipeline:
-  1. Decode image
-  2. SmartDetector: YOLO (Stage 1) + ROI refinement (Stage 2)
-  3. DetectionPostProcessor: polygon selection, shape, seats, NMS
-  4. FloorplanGenerator: premium tabletop overlay render
-  5. Debug artefacts + timing metrics
+Stable AI detection wrapper for the production table pipeline.
 
-Model is loaded ONCE at module import (singleton in detection.py).
-All requests reuse the same model instance.
+The pipeline is intentionally small:
+    preprocess -> detect_chairs -> infer_tables_from_chairs -> postprocess_tables
+
+This module keeps the public API stable for the Django views while making sure
+every failure path returns a valid JSON-serializable payload.
 """
+
+import copy
+import hashlib
+import logging
+import os
+import time
+import uuid
 
 import cv2
 import numpy as np
-import time
-import os
-import uuid
-import logging
-
 from django.conf import settings
+from django.core.cache import cache
 
-from .detection import SmartDetector
-from .postprocessing import DetectionPostProcessor
 from .floorplan import FloorplanGenerator
+from .table_pipeline import run_detection_pipeline
 
-logger = logging.getLogger('integration')
 
+logger = logging.getLogger("integration")
 
-# ─── Singleton instances (preloaded once at startup) ─────────────────────────
-
-_model_path = getattr(settings, 'TABLE_DETECTION_MODEL', 'yolov8s.pt')
-_conf       = getattr(settings, 'TABLE_DETECTION_CONFIDENCE', 0.10)
-_classes    = getattr(settings, 'TABLE_DETECTION_CLASSES', 'None (all)')
-_mode       = getattr(settings, 'AI_DETECTION_MODE', 'smart')
-
-logger.info(f"[STARTUP] TABLE_DETECTION_MODEL       = {_model_path}")
-logger.info(f"[STARTUP] TABLE_DETECTION_CONFIDENCE  = {_conf}")
-logger.info(f"[STARTUP] TABLE_DETECTION_CLASSES     = {_classes}")
-logger.info(f"[STARTUP] AI_DETECTION_MODE           = {_mode}")
-logger.info(f"[STARTUP] AI_AUGMENTED_PASS           = {getattr(settings, 'AI_AUGMENTED_PASS', True)}")
-logger.info(f"[STARTUP] AI_DENOISE                  = {getattr(settings, 'AI_DENOISE', True)}")
-
-detector      = SmartDetector()   # triggers YoloTableDetector singleton load
 floorplan_gen = FloorplanGenerator()
 
+logger.info("[STARTUP] AI_PIPELINE = simple_yolo_v1")
 
-# ─── Async wrappers ───────────────────────────────────────────────────────────
 
 async def detect_tables_from_image_async(image_file):
     """Non-blocking async wrapper for Django async views."""
     from asgiref.sync import sync_to_async
+
     return await sync_to_async(detect_tables_from_image)(image_file)
 
 
 async def detect_tables_batch_async(image_files):
-    """Batch processing — queues multiple images asynchronously."""
+    """Process multiple images asynchronously while reusing the same wrapper."""
     from asgiref.sync import sync_to_async
-    return [
-        await sync_to_async(detect_tables_from_image)(f)
-        for f in image_files
-    ]
 
+    return [await sync_to_async(detect_tables_from_image)(image_file) for image_file in image_files]
 
-# ─── Main pipeline ────────────────────────────────────────────────────────────
 
 def detect_tables_from_image(image_file):
     """
-    Production-grade two-stage AI table detection.
-
-    Returns dict with:
-      tables          list of table dicts (API contract unchanged)
-      floorplan_image media URL for the rendered overlay image
-      metadata        timing, counts, confidence, mode info
+    Decode an uploaded image, run the modular detection pipeline, and return a
+    stable response body.
     """
-    t_total = time.time()
+    image_bytes = _read_image_bytes(image_file)
+    return detect_tables_from_bytes(image_bytes)
 
-    # ── 1. Decode ─────────────────────────────────────────────────────────────
-    image_file.seek(0)
-    file_bytes = np.frombuffer(image_file.read(), np.uint8)
-    image = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
 
+def detect_tables_from_bytes(image_bytes):
+    """
+    Run detection from raw bytes so callers can avoid multiple reads of the
+    uploaded file object.
+    """
+    started_at = time.time()
+    if not image_bytes:
+        logger.error("[PIPELINE] Empty image payload")
+        return _empty_response(processing_time=round(time.time() - started_at, 2))
+
+    cache_lookup_started_at = time.time()
+    cache_key = _cache_key(image_bytes)
+    cached_result = cache.get(cache_key)
+    cache_lookup_ms = int(round((time.time() - cache_lookup_started_at) * 1000))
+    if cached_result is not None:
+        result = copy.deepcopy(cached_result)
+        metadata = _normalize_metadata(
+            metadata=result.get("metadata"),
+            processing_time=round(time.time() - started_at, 4),
+            cache_hit=True,
+        )
+        metadata["timing_ms"]["cache_lookup"] = cache_lookup_ms
+        result["metadata"] = metadata
+        logger.info("[PIPELINE] Cache hit for %s", cache_key)
+        return result
+
+    image = _decode_image_bytes(image_bytes)
     if image is None:
-        logger.error("[PIPELINE] Failed to decode image.")
-        return _empty_response()
+        logger.error("[PIPELINE] Failed to decode image")
+        return _empty_response(processing_time=round(time.time() - started_at, 2))
 
-    h, w = image.shape[:2]
-    logger.info(f"[PIPELINE] Image decoded: {w}×{h}px")
+    try:
+        pipeline_result = run_detection_pipeline(image)
+        tables = pipeline_result.get("tables", [])
+        metadata = _normalize_metadata(
+            metadata=pipeline_result.get("metadata"),
+            processing_time=round(time.time() - started_at, 2),
+            cache_hit=False,
+        )
+        metadata["timing_ms"]["cache_lookup"] = cache_lookup_ms
 
-    # ── 2. Two-stage detection ────────────────────────────────────────────────
-    mode = getattr(settings, 'AI_DETECTION_MODE', 'smart')
-    logger.info(f"[PIPELINE] Mode='{mode}'")
+        plan_url = None
+        render_started_at = time.time()
+        if tables and getattr(settings, "AI_RENDER_FLOORPLAN", True):
+            try:
+                plan_url = floorplan_gen.draw_premium_floorplan(image, tables)
+            except Exception:
+                logger.exception("[PIPELINE] Floorplan rendering failed")
+        metadata["timing_ms"]["render"] = int(round((time.time() - render_started_at) * 1000)) if tables else 0
 
-    t_detect = time.time()
-    results  = detector.process_image(image, mode=mode)
-    t_detect = round((time.time() - t_detect) * 1000)
+        if getattr(settings, "DEBUG_AI_DETECTION", False):
+            _save_debug(image, tables)
 
-    # ── 3. Post-processing ────────────────────────────────────────────────────
-    t_post      = time.time()
-    post        = DetectionPostProcessor(image, results)
-    final_tables= post.process()
-    t_post      = round((time.time() - t_post) * 1000)
+        response = {
+            "tables": tables,
+            "floorplan_image": plan_url,
+            "metadata": metadata,
+        }
+        cache.set(cache_key, response, timeout=_cache_timeout())
+        return response
+    except Exception:
+        logger.exception("[PIPELINE] Uncaught detection wrapper error")
+        return _empty_response(processing_time=round(time.time() - started_at, 2))
 
-    # ── 4. Floorplan render ───────────────────────────────────────────────────
-    t_render  = time.time()
-    plan_url  = floorplan_gen.draw_premium_floorplan(image, final_tables)
-    t_render  = round((time.time() - t_render) * 1000)
 
-    # ── 5. Debug artefacts ────────────────────────────────────────────────────
-    if getattr(settings, 'DEBUG_AI_DETECTION', False):
-        _save_debug(image, results, final_tables)
+def report_failed_detection(image_file):
+    """
+    Save a bad-detection sample so it can be inspected or retrained later.
+    """
+    failed_dir = os.path.join(settings.BASE_DIR, "ai_training", "failed_cases")
+    os.makedirs(failed_dir, exist_ok=True)
 
-    # ── 6. Metadata ───────────────────────────────────────────────────────────
-    n          = len(final_tables)
-    avg_conf   = round(sum(t['confidence'] for t in final_tables) / n, 2) if n else 0
-    proc_time  = round(time.time() - t_total, 2)
+    try:
+        failed_id = uuid.uuid4().hex[:8]
+        failed_path = os.path.join(failed_dir, f"failed_{failed_id}.jpg")
+        image = _decode_image_bytes(_read_image_bytes(image_file))
+        if image is None:
+            logger.warning("[FAILED_CASE] Could not decode image")
+            return False
 
-    roi_refined = sum(
-        1 for t in final_tables
-        if t.get('polygon_source') in ('contour', 'ellipse')
-    )
+        cv2.imwrite(failed_path, image)
+        logger.info("[FAILED_CASE] Saved %s", failed_path)
+        return True
+    except Exception:
+        logger.exception("[FAILED_CASE] Could not persist failed sample")
+        return False
+    finally:
+        image_file.seek(0)
 
-    logger.info(
-        f"[PIPELINE] Done | tables={n} avg_conf={avg_conf} "
-        f"roi_refined={roi_refined}/{n} "
-        f"detect={t_detect}ms post={t_post}ms render={t_render}ms "
-        f"total={proc_time}s"
-    )
 
-    image_file.seek(0)
+def _read_image_bytes(image_file):
+    try:
+        image_file.seek(0)
+        image_bytes = image_file.read()
+        image_file.seek(0)
+        return image_bytes
+    except Exception:
+        logger.exception("[PIPELINE] Could not read image bytes")
+        try:
+            image_file.seek(0)
+        except Exception:
+            pass
+        return b""
 
-    # Pull per-stage timings from detector
-    det_timings = results.get('timings', {})
+
+def _decode_image_bytes(image_bytes):
+    try:
+        file_bytes = np.frombuffer(image_bytes, np.uint8)
+        return cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+    except Exception:
+        logger.exception("[PIPELINE] Image decode failed")
+        return None
+
+
+def _normalize_metadata(metadata, processing_time, cache_hit=False):
+    metadata = metadata or {}
+    timing_ms = metadata.get("timing_ms") or {}
 
     return {
-        "tables":          final_tables,
-        "floorplan_image": plan_url,
+        "total_tables": int(metadata.get("total_tables", 0)),
+        "avg_confidence": float(metadata.get("avg_confidence", 0)),
+        "processing_time": processing_time,
+        "mode": metadata.get("mode", "simple-yolo"),
+        "cache_hit": bool(metadata.get("cache_hit")) or cache_hit,
+        "yolo_passes": int(metadata.get("yolo_passes", 1)),
+        "chair_count": int(metadata.get("chair_count", 0)),
+        "cluster_count": int(metadata.get("cluster_count", 0)),
+        "roi_refined": int(metadata.get("roi_refined", 0)),
+        "timing_ms": {
+            "cache_lookup": int(timing_ms.get("cache_lookup", 0)),
+            "preprocess": int(timing_ms.get("preprocess", 0)),
+            "detection": int(timing_ms.get("detection", 0)),
+            "cluster": int(timing_ms.get("cluster", 0)),
+            "build": int(timing_ms.get("build", 0)),
+            "postprocess": int(timing_ms.get("postprocess", 0)),
+            "aug": int(timing_ms.get("aug", 0)),
+            "roi": int(timing_ms.get("roi", 0)),
+            "render": int(timing_ms.get("render", 0)),
+        },
+    }
+
+
+def _save_debug(image, tables):
+    """
+    Save lightweight debug artifacts without perspective warp or extra model
+    outputs. This keeps debugging available without reintroducing instability.
+    """
+    debug_dir = os.path.join(settings.MEDIA_ROOT, "debug_ai")
+    os.makedirs(debug_dir, exist_ok=True)
+    debug_id = uuid.uuid4().hex[:6]
+
+    overlay = image.copy()
+    for table in tables:
+        polygon = table.get("polygon") or []
+        if len(polygon) < 3:
+            continue
+
+        points = np.array(
+            [
+                [
+                    int(point[0] / 100.0 * image.shape[1]),
+                    int(point[1] / 100.0 * image.shape[0]),
+                ]
+                for point in polygon
+            ],
+            dtype=np.int32,
+        )
+        cv2.polylines(overlay, [points], True, (60, 185, 90), 2, lineType=cv2.LINE_AA)
+        center_x = int(table.get("label_cx", 0))
+        center_y = int(table.get("label_cy", 0))
+        cv2.putText(
+            overlay,
+            table.get("label", "T"),
+            (center_x, center_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            1,
+            lineType=cv2.LINE_AA,
+        )
+
+    cv2.imwrite(os.path.join(debug_dir, f"{debug_id}_input.jpg"), image)
+    cv2.imwrite(os.path.join(debug_dir, f"{debug_id}_tables.jpg"), overlay)
+
+
+def _empty_response(processing_time=0.0):
+    return {
+        "tables": [],
+        "floorplan_image": None,
         "metadata": {
-            "total_tables":     n,
-            "avg_confidence":   avg_conf,
-            "processing_time":  proc_time,
-            "mode":             mode,
-            "roi_refined":      roi_refined,
+            "total_tables": 0,
+            "avg_confidence": 0.0,
+            "processing_time": processing_time,
+            "mode": "simple-yolo",
+            "cache_hit": False,
+            "yolo_passes": 1,
+            "chair_count": 0,
+            "cluster_count": 0,
+            "roi_refined": 0,
             "timing_ms": {
-                "preprocess":   det_timings.get('preprocess', 0),
-                "detection":    det_timings.get('yolo', t_detect),
-                "aug":          det_timings.get('aug', 0),
-                "roi":          det_timings.get('roi', 0),
-                "postprocess":  t_post,
-                "render":       t_render,
+                "cache_lookup": 0,
+                "preprocess": 0,
+                "detection": 0,
+                "cluster": 0,
+                "build": 0,
+                "postprocess": 0,
+                "aug": 0,
+                "roi": 0,
+                "render": 0,
             },
         },
     }
 
 
-# ─── Debug helpers ────────────────────────────────────────────────────────────
-
-def _save_debug(image, results, final_tables):
-    """Saves raw YOLO boxes + input image + perspective warp to media/debug_ai/."""
-    debug_dir = os.path.join(settings.MEDIA_ROOT, 'debug_ai')
-    os.makedirs(debug_dir, exist_ok=True)
-    uid = uuid.uuid4().hex[:6]
-
-    # Warped perspective view
-    if results.get("warped_image") is not None:
-        cv2.imwrite(
-            os.path.join(debug_dir, f"{uid}_perspective.jpg"),
-            results["warped_image"]
-        )
-
-    # Raw YOLO boxes
-    raw_dbg  = image.copy()
-    yolo_res = results.get("yolo_results")
-    if yolo_res and len(yolo_res[0].boxes) > 0:
-        for box in yolo_res[0].boxes:
-            x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
-            conf   = float(box.conf[0])
-            cls_id = int(box.cls[0])
-            cv2.rectangle(raw_dbg, (x1, y1), (x2, y2), (0, 255, 0), 2)
-            cv2.putText(raw_dbg, f"cls{cls_id} {conf:.2f}",
-                        (x1, y1 - 6), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.5, (0, 255, 0), 1)
-
-    # ROI refinement outlines
-    roi_polys = results.get("roi_polygons", {})
-    for idx, roi in roi_polys.items():
-        poly = roi.get('polygon', [])
-        if poly:
-            pts = np.array(
-                [[int(p[0]/100*image.shape[1]), int(p[1]/100*image.shape[0])]
-                 for p in poly], dtype=np.int32
-            )
-            cv2.polylines(raw_dbg, [pts], True, (0, 200, 255), 2, lineType=cv2.LINE_AA)
-
-    cv2.imwrite(os.path.join(debug_dir, f"{uid}_raw_boxes.jpg"), raw_dbg)
-    cv2.imwrite(os.path.join(debug_dir, f"{uid}_input.jpg"), image)
-    logger.info(f"[DEBUG] Artefacts saved: {debug_dir}/{uid}_*.jpg")
+def _cache_key(image_bytes):
+    digest = hashlib.sha256(image_bytes).hexdigest()
+    prefix = getattr(settings, "AI_DETECTION_CACHE_PREFIX", "ai-detection")
+    return f"{prefix}:{digest}"
 
 
-def _empty_response():
-    return {
-        "tables":          [],
-        "floorplan_image": None,
-        "metadata": {
-            "total_tables":    0,
-            "avg_confidence":  0,
-            "processing_time": 0,
-        },
-    }
-
-
-# ─── Failed-detection collection ─────────────────────────────────────────────
-
-def report_failed_detection(image_file):
-    """
-    Saves a flagged bad-detection image to ai_training/failed_cases/
-    for future model retraining.
-    """
-    failed_dir = os.path.join(settings.BASE_DIR, 'ai_training', 'failed_cases')
-    os.makedirs(failed_dir, exist_ok=True)
-    try:
-        fid  = uuid.uuid4().hex[:8]
-        path = os.path.join(failed_dir, f"failed_{fid}.jpg")
-        image_file.seek(0)
-        raw   = np.frombuffer(image_file.read(), np.uint8)
-        img   = cv2.imdecode(raw, cv2.IMREAD_COLOR)
-        if img is not None:
-            cv2.imwrite(path, img)
-            logger.info(f"[FAILED_CASE] Saved: {path}")
-            return True
-        logger.warning("[FAILED_CASE] Could not decode image.")
-    except Exception as e:
-        logger.error(f"[FAILED_CASE] Error: {e}")
-    finally:
-        image_file.seek(0)
-    return False
+def _cache_timeout():
+    return int(getattr(settings, "AI_DETECTION_CACHE_TIMEOUT", 300))

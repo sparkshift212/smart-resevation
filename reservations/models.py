@@ -10,7 +10,36 @@ Relationships overview:
 
 from django.db import models
 from django.core.validators import MinValueValidator, RegexValidator
+from .models_categories import Category
+from .models_packs import Pack
+from .models_products import Product, ProductCategory
 
+
+import uuid
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Venue — represents a restaurant location with its own API keys
+# ─────────────────────────────────────────────────────────────────────────────
+class Venue(models.Model):
+    name = models.CharField(max_length=255)
+    public_key = models.CharField(max_length=120, unique=True, db_index=True, blank=True)
+    secret_key = models.CharField(max_length=120, unique=True, blank=True)
+    
+    accent_color = models.CharField(max_length=7, default='#1F4EE5')
+    brand_logo = models.ImageField(upload_to='venues/logos/', null=True, blank=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.public_key:
+            self.public_key = "pk_live_" + uuid.uuid4().hex[:24]
+        if not self.secret_key:
+            self.secret_key = "sk_live_" + uuid.uuid4().hex[:32]
+        super().save(*args, **kwargs)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Layout — stores the uploaded floor-plan image that AI will analyse
@@ -22,14 +51,21 @@ class Layout(models.Model):
     and auto-creates Table objects positioned on it.
     """
 
+    venue = models.ForeignKey(
+        Venue, 
+        on_delete=models.CASCADE, 
+        related_name='layouts',
+        null=True, # For backward compatibility during migration
+        blank=True
+    )
     name = models.CharField(
-        max_length=120,
+        max_length=255,
         unique=True,
         help_text="Human-readable label, e.g. 'Main Hall – Summer 2025'",
     )
-    image = models.CharField(
-        max_length=500,
-        help_text="Floor-plan image URL or path.",
+    image = models.ImageField(
+        upload_to="layouts/",
+        help_text="Floor-plan image file.",
     )
 
     is_active = models.BooleanField(
@@ -45,13 +81,18 @@ class Layout(models.Model):
         verbose_name_plural = 'Layouts'
 
     def __str__(self):
-        active = ' ✓ ACTIVE' if self.is_active else ''
+        active = ' [ACTIVE]' if self.is_active else ''
         return f"{self.name}{active}"
 
     def save(self, *args, **kwargs):
         """Ensure only one layout is active at a time."""
         if self.is_active:
             Layout.objects.exclude(pk=self.pk).update(is_active=False)
+        
+        # Invalidate active layout cache
+        from django.core.cache import cache
+        cache.delete("active_layout_v1")
+        
         super().save(*args, **kwargs)
 
 
@@ -89,8 +130,16 @@ class Table(models.Model):
         related_name='tables',
         help_text="Floor plan this table belongs to",
     )
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tables',
+        help_text="Zone or room this table belongs to"
+    )
     label = models.CharField(
-        max_length=20,
+        max_length=50,
         help_text="Display label shown to clients, e.g. 'T-01', 'VIP-3'",
     )
     seats = models.PositiveSmallIntegerField(
@@ -106,6 +155,7 @@ class Table(models.Model):
         max_length=15,
         choices=Status.choices,
         default=Status.AVAILABLE,
+        db_index=True,
     )
 
     # Position on the canvas (% relative to layout image)
@@ -127,8 +177,15 @@ class Table(models.Model):
     )
 
     notes = models.TextField(blank=True, help_text="Internal notes (e.g. 'Near window')")
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    products = models.ManyToManyField(
+        'reservations.Product',
+        related_name='tables',
+        blank=True,
+        help_text="Standard products associated with this table"
+    )
+    confidence = models.FloatField(default=1.0, help_text="AI detection confidence score")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
     class Meta:
         ordering = ['label']
@@ -252,13 +309,27 @@ class Reservation(models.Model):
     class Source(models.TextChoices):
         ADMIN      = 'admin',     'Admin Panel'
         CLIENT_WEB = 'web',      'Client Website'
-        API        = 'api',       'External API'
+        API        = 'api',       'EXTERNAL'
         PHONE      = 'phone',     'Phone Call'
 
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name='reservations')
     table  = models.ForeignKey(Table, on_delete=models.PROTECT, related_name='reservations')
     integration_source = models.ForeignKey(
         IntegrationSource, on_delete=models.SET_NULL, null=True, blank=True, related_name='reservations'
+    )
+    pack = models.ForeignKey(
+        Pack,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reservations',
+        help_text="Optional pack associated with this reservation"
+    )
+    products = models.ManyToManyField(
+        Product,
+        related_name='reservations',
+        blank=True,
+        help_text="Optional products associated with this reservation"
     )
 
     date       = models.DateField(db_index=True)
@@ -269,7 +340,8 @@ class Reservation(models.Model):
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING, db_index=True)
     source = models.CharField(max_length=10, choices=Source.choices, default=Source.CLIENT_WEB)
     special_requests = models.TextField(blank=True)
-    external_id = models.CharField(max_length=120, null=True, blank=True, db_index=True)
+    total_price      = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    external_id      = models.CharField(max_length=120, null=True, blank=True, db_index=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
@@ -326,3 +398,9 @@ class AIDetection(models.Model):
 # ─── Website Sync ─────────────────────────────────────────────────────────────
 # Imported here so Django picks them up in the same app's migration graph.
 from .models_sync import WebsiteSyncConfig, WebhookDelivery  # noqa: F401, E402
+
+# ─── Packs & Add-ons ──────────────────────────────────────────────────────────
+from .models_packs import Pack, PackCategory # noqa: F401, E402
+
+# ─── Products ─────────────────────────────────────────────────────────────────
+from .models_products import Product, ProductCategory # noqa: F401, E402

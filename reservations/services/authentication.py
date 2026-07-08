@@ -61,19 +61,34 @@ class IntegrationKeyAuthentication(BaseAuthentication):
         # Lazy import to avoid circular import at module load time.
         from reservations.models import IntegrationSource
 
+        # 3. Check official WebsiteSyncConfig
+        from reservations.models_sync import WebsiteSyncConfig
+        config = WebsiteSyncConfig.get_singleton()
+        if raw_key == config.public_key or raw_key == config.secret_key:
+            # We treat the official website as a virtual source
+            # or we look for an IntegrationSource named "Official Website"
+            source, _ = IntegrationSource.objects.get_or_create(
+                name="Official Website",
+                defaults={'key_hash': hashed, 'description': 'Primary website integration from Website Sync page.'}
+            )
+            request.integration_source = source
+            return (None, source)
+
         try:
             source = IntegrationSource.objects.get(key_hash=hashed, is_active=True)
         except IntegrationSource.DoesNotExist:
             # Fallback for legacy keys in .env
-            from decouple import config
-            raw = config('API_KEYS', default='')
+            from decouple import config as d_config
+            raw = d_config('API_KEYS', default='')
             valid_keys = {k.strip() for k in raw.split(',') if k.strip()}
             
             if raw_key in valid_keys:
-                source = IntegrationSource.objects.create(
-                    name=f"Legacy Source ({raw_key[:8]})",
+                source, _ = IntegrationSource.objects.get_or_create(
                     key_hash=hashed,
-                    description="Automatically resolved from .env API_KEYS legacy fallback."
+                    defaults={
+                        'name': f"Legacy Source ({raw_key[:8]})",
+                        'description': "Automatically resolved from .env API_KEYS legacy fallback."
+                    }
                 )
                 request.integration_source = source
                 return (None, source)

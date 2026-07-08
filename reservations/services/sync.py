@@ -187,6 +187,7 @@ def upsert_reservation(normalized_data: dict, integration_source) -> UpsertResul
             "status": normalized_data["status"],
             "source": "api",
             "special_requests": normalized_data.get("special_requests", ""),
+            "total_price": normalized_data.get("total_price", 0.00),
             "integration_source": integration_source,
         }
 

@@ -102,9 +102,17 @@ def parse_datetime_fields(payload: dict) -> tuple[date | None, time | None]:
             if isinstance(raw_date, date):
                 parsed_date = raw_date
             else:
-                parsed_date = datetime.strptime(str(raw_date), "%Y-%m-%d").date()
+                raw_date_str = str(raw_date).strip()
+                parsed_date = datetime.strptime(raw_date_str, "%Y-%m-%d").date()
         except (ValueError, TypeError):
-            pass
+            # Accept common WordPress/form plugin formats.
+            raw_date_str = str(raw_date).strip() if raw_date else ""
+            for fmt in ("%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%m-%d-%Y"):
+                try:
+                    parsed_date = datetime.strptime(raw_date_str, fmt).date()
+                    break
+                except (ValueError, TypeError):
+                    continue
 
     # 3. Time field — accept "time" or "start_time"
     raw_time = payload.get("time") or payload.get("start_time")
@@ -119,7 +127,14 @@ def parse_datetime_fields(payload: dict) -> tuple[date | None, time | None]:
             try:
                 parsed_time = datetime.strptime(str(raw_time), "%H:%M:%S").time()
             except (ValueError, TypeError):
-                pass
+                # Accept 12-hour input like "7:30 PM" from web forms.
+                try:
+                    parsed_time = datetime.strptime(str(raw_time).strip(), "%I:%M %p").time()
+                except (ValueError, TypeError):
+                    try:
+                        parsed_time = datetime.strptime(str(raw_time).strip(), "%I:%M%p").time()
+                    except (ValueError, TypeError):
+                        pass
 
     return parsed_date, parsed_time
 
@@ -228,6 +243,7 @@ def normalize_ingest_payload(payload: dict) -> NormalizationResult:
         "status": internal_status,
         "external_id": external_id,
         "special_requests": special_requests,
+        "total_price": float(payload.get("total_price", 0.00)),
         "table_id": int(table_id) if table_id else None,
     }
 
